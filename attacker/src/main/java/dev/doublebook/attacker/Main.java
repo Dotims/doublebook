@@ -1,6 +1,7 @@
 package dev.doublebook.attacker;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -9,6 +10,7 @@ import java.util.Set;
 public final class Main {
 
   private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1", "[::1]");
+  private static final Duration VERDICT_WAIT = Duration.ofSeconds(30);
 
   private Main() {}
 
@@ -36,9 +38,7 @@ public final class Main {
 
     Api api = new Api(core, auditor);
     Scenarios scenarios = new Scenarios(api);
-    Api.Reply start = api.auditStatus();
-    int before = start.body().path("violations").asInt(-1);
-    long eventsBefore = start.body().path("eventsChecked").asLong(0);
+    Verdict.Before before = Verdict.Before.read(api);
 
     List<Scenarios.Result> results = new ArrayList<>();
     if (scenario.equals("all") || scenario.equals("race-one-seat")) {
@@ -57,6 +57,7 @@ public final class Main {
       System.err.println("Unknown scenario. Use: all, race-one-seat, replay, steal-hold, sweep");
       System.exit(2);
     }
+    Verdict verdict = Verdict.await(api, before, VERDICT_WAIT);
 
     boolean allHeld = true;
     long attempts = 0;
@@ -66,32 +67,14 @@ public final class Main {
       allHeld &= result.held();
       attempts = result.attempts();
     }
-
-    // Two more full checks: the first may have begun before the last attack transaction committed.
-    Api.Reply status = api.auditStatus();
-    long verdictAt = status.body().path("checksRun").asLong(0) + 2;
-    for (int i = 0; i < 150 && status.body().path("checksRun").asLong(0) < verdictAt; i++) {
-      Thread.sleep(200);
-      status = api.auditStatus();
-    }
-    boolean judged =
-        before >= 0
-            && status.ok()
-            && status.body().path("checksRun").asLong(0) >= verdictAt
-            && !status.body().path("blind").asBoolean();
-    if (!judged) {
-      System.out.println("auditor        no verdict: it is unreachable, stalled or blind");
+    if (!verdict.given()) {
+      System.out.println("auditor        no verdict: " + verdict.obstacle());
       System.exit(3);
     }
-    int after = status.body().path("violations").asInt();
     System.out.printf(
-        "auditor        %d new violations after %d attempts (events checked: %d, last check %.1f s ago, blind: %s)%n",
-        after - before,
-        attempts,
-        status.body().path("eventsChecked").asLong() - eventsBefore,
-        status.body().path("secondsSinceLastCheck").asDouble(),
-        status.body().path("blind").asBoolean());
-    if (after > before) {
+        "auditor        %d new violations after %d attempts (events checked: %d, last check %.1f s ago)%n",
+        verdict.newViolations(), attempts, verdict.eventsChecked(), verdict.lastCheckSecondsAgo());
+    if (verdict.newViolations() > 0) {
       for (var violation : api.auditViolations().body()) {
         System.out.printf(
             "  %s %s: %s (%s)%n",
@@ -101,7 +84,7 @@ public final class Main {
             violation.path("checkId").asString());
       }
     }
-    System.exit(allHeld && after == before ? 0 : 1);
+    System.exit(allHeld && verdict.newViolations() == 0 ? 0 : 1);
   }
 
   private static String option(String[] args, String name, String fallback) {
