@@ -41,7 +41,11 @@ final class Race {
 
   record Checkout(int copy, double startMs, double endMs, int status, String code) {}
 
-  record Seat(String status, long version, int tickets) {}
+  /**
+   * @param tickets how many valid tickets for the seat its buyers have, or null if the sale did not
+   *     say
+   */
+  record Seat(String status, long version, Integer tickets) {}
 
   record Ruling(
       String obstacle,
@@ -89,11 +93,13 @@ final class Race {
       zero[0] = System.nanoTime();
       gate.countDown();
 
+      List<String> holders = new ArrayList<>();
       List<Future<?>> checkouts = new ArrayList<>();
       for (int i = 0; i < buyers; i++) {
         Api.Reply reply = holds.get(i).get();
         if (reply.ok()) {
           String token = sessions.get(i).token();
+          holders.add(token);
           String hold = reply.body().path("holdId").asString();
           for (int c = 1; c <= 3; c++) {
             int copy = c;
@@ -115,14 +121,10 @@ final class Race {
       long end = System.nanoTime();
 
       JsonNode seat = api.seats(event).body().path(0);
-      int tickets = 0;
-      for (int i = 0; i < buyers; i++) {
-        if (holds.get(i).get().ok()) {
-          tickets += api.tickets(sessions.get(i).token()).body().size();
-        }
-      }
       listener.step(
-          "seat", new Seat(seat.path("status").asString(), seat.path("version").asLong(), tickets));
+          "seat",
+          new Seat(
+              seat.path("status").asString(), seat.path("version").asLong(), tickets(holders)));
 
       Verdict verdict = Verdict.await(api, before, VERDICT_WAIT);
       listener.step(
@@ -134,6 +136,18 @@ final class Race {
               verdict.requestsRead(),
               (System.nanoTime() - end) / 1e9));
     }
+  }
+
+  private Integer tickets(List<String> holders) {
+    int tickets = 0;
+    for (String token : holders) {
+      int own = api.tickets(token).count();
+      if (own == Api.UNKNOWN) {
+        return null;
+      }
+      tickets += own;
+    }
+    return tickets;
   }
 
   private static Shot shot(int buyer, double start, double end, Api.Reply reply, Instant zeroAt) {

@@ -273,9 +273,17 @@ function Ruling({ run }: { run: Run }) {
   }
   return (
     <p className="ruling">
-      <strong>Sold once.</strong> The auditor, a separate program with its own copy of the rules,
-      read {plural(requestsRead, "answer")} and {plural(eventsChecked, "change")} of seats within{" "}
-      {secondsAfterTheRace.toFixed(1)} s of the race and found nothing wrong.
+      <strong>{sold(run.seat?.tickets ?? null)}</strong> The auditor, a separate program with its
+      own copy of the rules, read {plural(requestsRead, "answer")} and{" "}
+      {plural(eventsChecked, "change")} of seats within {secondsAfterTheRace.toFixed(1)} s of the
+      race and found nothing wrong.
     </p>
   );
+}
+
+/** From the tickets that the buyers can show, because an auditor is also happy without a sale. */
+function sold(tickets: number | null): string {
+  if (tickets === null) return "Not sold twice.";
+  if (tickets === 0) return "Not sold.";
+  return tickets === 1 ? "Sold once." : `Sold ${plural(tickets, "time")}.`;
 }

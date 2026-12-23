@@ -20,6 +20,34 @@ test("a race ends with one winner and a verdict", async ({ page }) => {
   await expect(page.locator(".requests tbody tr")).toHaveCount(150);
 });
 
+test("a seat that nobody bought is not called sold", async ({ page }) => {
+  const shot = { startMs: 0, coreMs: 1, endMs: 9, refusedBy: "", phases: { look: 1, claim: 1 } };
+  const steps = [
+    { type: "start", data: { eventId: 1, buyers: 2 } },
+    { type: "shot", data: { ...shot, buyer: 0, status: 201, code: "" } },
+    { type: "shot", data: { ...shot, buyer: 1, status: 409, code: "SEATS_TAKEN" } },
+    { type: "checkout", data: { copy: 1, startMs: 9, endMs: 12, status: 502, code: "NO_ANSWER" } },
+    { type: "seat", data: { status: "HELD", version: 1, tickets: 0 } },
+    {
+      type: "verdict",
+      data: {
+        obstacle: null,
+        newViolations: 0,
+        eventsChecked: 1,
+        requestsRead: 3,
+        secondsAfterTheRace: 1,
+      },
+    },
+  ];
+  await page.route("**/api/v1/attacks/last-race", (route) =>
+    route.fulfill({ body: steps.map((step) => JSON.stringify(step)).join("\n") }),
+  );
+  await page.goto("/");
+
+  await expect(page.locator(".ruling")).toContainText("Not sold.");
+  await expect(page.locator(".ruling")).not.toContainText("Sold once.");
+});
+
 test("the race can be read with the keyboard", async ({ page }) => {
   await page.goto("/");
   const strip = page.getByRole("slider", { name: /requests for one seat/ });

@@ -80,7 +80,7 @@ export type RaceStep =
   | { type: "start"; data: { event: number; buyers: number } }
   | { type: "shot"; data: Shot }
   | { type: "checkout"; data: { copy: number; status: number; code: string } }
-  | { type: "seat"; data: { status: string; version: number; tickets: number } }
+  | { type: "seat"; data: { status: string; version: number; tickets: number | null } }
   | {
       type: "verdict";
       data: {

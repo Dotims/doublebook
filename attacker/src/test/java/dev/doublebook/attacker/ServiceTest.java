@@ -102,6 +102,18 @@ class ServiceTest {
   }
 
   @Test
+  void ticketsThatCannotBeReadAreNotCounted() throws Exception {
+    core.removeContext("/api/v1/tickets");
+    core.createContext(
+        "/api/v1/tickets",
+        e -> reply(e, 502, "{\"status\":502,\"code\":\"NO_ANSWER\",\"detail\":\"Try again\"}"));
+
+    List<JsonNode> steps = race("{\"buyers\":2}").body().lines().map(JSON::readTree).toList();
+
+    assertThat(ofType(steps, "seat").getFirst().path("tickets").isNull()).isTrue();
+  }
+
+  @Test
   void lastRaceIsKeptForTheNextVisitor() throws Exception {
     assertThat(get("/api/v1/attacks/last-race").statusCode()).isEqualTo(404);
 
