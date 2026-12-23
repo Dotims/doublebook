@@ -60,6 +60,9 @@ services:
       CORE_DB_PASSWORD: ${CORE_DB_PASSWORD:?}
       DOUBLEBOOK_TOKEN_SECRET: ${DOUBLEBOOK_TOKEN_SECRET:?}
       DOUBLEBOOK_OUTBOX_BOOTSTRAPSERVERS: kafka:9092
+      DOUBLEBOOK_PAYMENTS_PROVIDERURL: http://payment-sim:18083
+      PAYMENTS_KEY: ${PAYMENTS_KEY:?}
+      PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?}
     depends_on:
       postgres:
         condition: service_healthy
@@ -83,6 +86,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/doublebook
       AUDITOR_DB_PASSWORD: ${AUDITOR_DB_PASSWORD:?}
       AUDITOR_BOOTSTRAPSERVERS: kafka:9092
+      AUDITOR_PROVIDERURL: http://payment-sim:18083
+      PAYMENTS_AUDIT_KEY: ${PAYMENTS_AUDIT_KEY:?}
     depends_on:
       core:
         condition: service_healthy
@@ -97,6 +102,29 @@ services:
       retries: 40
     mem_limit: 384m
     cpus: 1.0
+
+  # Plays an outside company. It keeps its own ledger and knows the sale by its public address.
+  payment-sim:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/app.Dockerfile
+      args:
+        APP: payment-sim
+    environment:
+      PAYMENTS_LEDGER: /work/ledger/payments.jsonl
+      PAYMENTS_KEY: ${PAYMENTS_KEY:?}
+      PAYMENTS_AUDIT_KEY: ${PAYMENTS_AUDIT_KEY:?}
+      PAYMENTS_WEBHOOK_URL: http://edge:18080/api/v1/webhooks/payments
+      PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?}
+    volumes:
+      - ledger:/work/ledger
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/18083'"]
+      interval: 3s
+      timeout: 2s
+      retries: 40
+    mem_limit: 192m
+    cpus: 0.5
 
   # The only way in. A request that went around it would be missing from the auditor's evidence.
   edge:
@@ -136,7 +164,9 @@ services:
   attacker:
     build:
       context: ../..
-      dockerfile: deploy/docker/attacker.Dockerfile
+      dockerfile: deploy/docker/app.Dockerfile
+      args:
+        APP: attacker
     command: ["serve", "--target", "http://edge:18080"]
     environment:
       DOUBLEBOOK_I_OWN_THE_TARGET: "yes"
@@ -155,3 +185,4 @@ services:
 volumes:
   pgdata:
   drafts:
+  ledger:
