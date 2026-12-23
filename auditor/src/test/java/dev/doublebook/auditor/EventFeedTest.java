@@ -9,7 +9,10 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -28,6 +31,8 @@ class EventFeedTest {
       new PostgreSQLContainer("postgres:19")
           .withCreateContainerCmdModifier(
               cmd -> cmd.getHostConfig().withMemory(512L * 1024 * 1024));
+
+  private static final int PAGE = 100;
 
   private static PGSimpleDataSource dataSource;
 
@@ -68,23 +73,23 @@ class EventFeedTest {
 
   @Test
   void eventThatCommitsLateIsStillDeliveredInOrder() throws SQLException {
-    EventFeed feed = new EventFeed(JdbcClient.create(dataSource));
+    EventFeed feed = new EventFeed(JdbcClient.create(dataSource), PAGE);
     try (Connection early = dataSource.getConnection()) {
       early.setAutoCommit(false);
       insert(early, 1);
       insert(2);
 
-      assertThat(feed.poll()).isEmpty();
+      assertThat(read(feed)).isEmpty();
 
       early.commit();
     }
 
-    assertThat(feed.poll()).extracting(SeatEvent::seatNo).containsExactly(1, 2);
+    assertThat(read(feed)).extracting(SeatEvent::seatNo).containsExactly(1, 2);
   }
 
   @Test
   void committedEventBehindAnOpenTransactionCountsAsLag() throws Exception {
-    EventFeed feed = new EventFeed(JdbcClient.create(dataSource));
+    EventFeed feed = new EventFeed(JdbcClient.create(dataSource), PAGE);
     try (Connection open = dataSource.getConnection()) {
       open.setAutoCommit(false);
       try (Statement statement = open.createStatement()) {
@@ -93,35 +98,76 @@ class EventFeedTest {
       insert(1);
       Thread.sleep(50);
 
-      assertThat(feed.poll()).isEmpty();
+      assertThat(read(feed)).isEmpty();
       assertThat(feed.lag()).isGreaterThanOrEqualTo(Duration.ofMillis(50));
 
       open.commit();
     }
 
-    assertThat(feed.poll()).hasSize(1);
+    assertThat(read(feed)).hasSize(1);
     assertThat(feed.lag()).isEqualTo(Duration.ZERO);
   }
 
   @Test
   void nothingHeldBackMeansNoLag() throws SQLException {
-    EventFeed feed = new EventFeed(JdbcClient.create(dataSource));
+    EventFeed feed = new EventFeed(JdbcClient.create(dataSource), PAGE);
     insert(1);
 
-    assertThat(feed.poll()).hasSize(1);
+    assertThat(read(feed)).hasSize(1);
     assertThat(feed.lag()).isEqualTo(Duration.ZERO);
   }
 
   @Test
-  void batchIsReadAgainWhenTheLagQueryFails() throws SQLException {
-    FailingOnce failing = new FailingOnce(dataSource, "min(occurred_at)");
-    EventFeed feed = new EventFeed(JdbcClient.create(failing));
-    insert(1);
-    failing.arm();
+  void longHistoryIsReadInPages() throws SQLException {
+    insertInOneTransaction(1, 10);
+    insertInOneTransaction(11, 25);
+    List<Integer> pages = new ArrayList<>();
+    List<SeatEvent> events = new ArrayList<>();
 
-    assertThatThrownBy(feed::poll).isInstanceOf(DataAccessException.class);
+    new EventFeed(JdbcClient.create(dataSource), 4)
+        .poll(page -> {
+          pages.add(page.size());
+          events.addAll(page);
+        });
 
-    assertThat(feed.poll()).extracting(SeatEvent::seatNo).containsExactly(1);
+    assertThat(pages).containsExactly(4, 4, 4, 4, 4, 4, 1);
+    assertThat(events)
+        .extracting(SeatEvent::seatNo)
+        .containsExactlyElementsOf(IntStream.rangeClosed(1, 25).boxed().toList());
+  }
+
+  @Test
+  void failedPollGoesOnAfterTheLastPageItPassedOn() throws SQLException {
+    insertInOneTransaction(1, 10);
+    FailingOnce failing = new FailingOnce(dataSource, "FROM domain_event");
+    EventFeed feed = new EventFeed(JdbcClient.create(failing), 4);
+    List<SeatEvent> events = new ArrayList<>();
+
+    assertThatThrownBy(() ->
+            feed.poll(page -> {
+              events.addAll(page);
+              failing.arm();
+            }))
+        .isInstanceOf(DataAccessException.class);
+    assertThat(events).hasSize(4);
+    feed.poll(events::addAll);
+
+    assertThat(events)
+        .extracting(SeatEvent::seatNo)
+        .containsExactlyElementsOf(IntStream.rangeClosed(1, 10).boxed().toList());
+  }
+
+  private static List<SeatEvent> read(EventFeed feed) {
+    List<SeatEvent> events = new ArrayList<>();
+    feed.poll(events::addAll);
+    return events;
+  }
+
+  private static void insertInOneTransaction(int firstSeat, int lastSeat) throws SQLException {
+    execute(
+        "INSERT INTO domain_event (type, event_id, seat_no, seat_version)"
+            + " SELECT 'SEAT_HELD', 1, n, 1 FROM generate_series(%d, %d) AS n ORDER BY n"
+                .formatted(firstSeat, lastSeat));
   }
 
   private static void insert(int seatNo) throws SQLException {

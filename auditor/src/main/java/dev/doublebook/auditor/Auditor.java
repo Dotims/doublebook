@@ -3,7 +3,9 @@ package dev.doublebook.auditor;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -22,11 +24,14 @@ public final class Auditor {
       boolean blind,
       double feedLagSeconds) {}
 
+  private static final int EVENTS_PER_PAGE = 5000;
+
   private final EventFeed feed;
   private final HistoryAudit history;
   private final StateAudit state;
   private final ViolationStore store;
   private final Duration gapGrace;
+  private final Deque<Finding> unstored = new ArrayDeque<>();
   private final Instant startedAt = Instant.now();
 
   private volatile Instant lastCheckAt;
@@ -34,7 +39,7 @@ public final class Auditor {
   private volatile boolean blind;
 
   public Auditor(JdbcClient jdbc, Path draftsDir, Duration gapGrace) {
-    this.feed = new EventFeed(jdbc);
+    this.feed = new EventFeed(jdbc, EVENTS_PER_PAGE);
     this.history = new HistoryAudit(gapGrace);
     this.state = new StateAudit(jdbc);
     this.store = new ViolationStore(jdbc, draftsDir);
@@ -44,15 +49,31 @@ public final class Auditor {
   /** One full check: new events through the seat model, then every state query. */
   public synchronized List<Finding> runOnce() {
     Instant now = Instant.now();
-    List<Finding> findings = new ArrayList<>(history.accept(feed.poll(), now));
-    List<Finding> gaps = history.gaps(now);
-    blind = !gaps.isEmpty() || feed.lag().compareTo(gapGrace) > 0;
-    findings.addAll(gaps);
-    findings.addAll(state.run());
-    List<Finding> fresh = findings.stream().filter(store::record).toList();
+    List<Finding> fresh = new ArrayList<>();
+    storeBrokenEvents(fresh);
+    feed.poll(page -> {
+      unstored.addAll(history.accept(page));
+      storeBrokenEvents(fresh);
+    });
+    List<Finding> conditions = new ArrayList<>(history.gaps(now));
+    blind = !conditions.isEmpty() || feed.lag().compareTo(gapGrace) > 0;
+    conditions.addAll(state.run());
+    fresh.addAll(store.update(conditions));
     lastCheckAt = Instant.now();
     checksRun++;
+    store.writeDrafts();
     return fresh;
+  }
+
+  private void storeBrokenEvents(List<Finding> fresh) {
+    while (!unstored.isEmpty()) {
+      Finding finding = unstored.getFirst();
+      if (store.record(finding)) {
+        fresh.add(finding);
+      }
+      // Only now, because an event is read once and a failed write must not lose what it showed.
+      unstored.removeFirst();
+    }
   }
 
   public Status status() {

@@ -109,21 +109,20 @@ final class StateAudit {
     this.jdbc = jdbc;
   }
 
+  /** Every violation that exists right now, at most 100 per check. */
   List<Finding> run() {
     List<Finding> findings = new ArrayList<>();
     for (Check check : CHECKS) {
-      jdbc.sql(check.sql() + " LIMIT 100")
-          .query((rs, n) -> {
-            Long eventId = rs.getObject("event_id", Long.class);
-            Integer seatNo = rs.getObject("seat_no", Integer.class);
-            String details = rs.getString("details");
-            String subject =
-                eventId == null
-                    ? details
-                    : "event " + eventId + (seatNo == null ? "" : " seat " + seatNo);
-            return new Finding(
-                check.invariant(), check.id(), subject, eventId, seatNo, check.message(), details);
-          })
+      // A stable order, or a long list would seem to end and start again with every run.
+      jdbc.sql("SELECT * FROM (" + check.sql() + ") AS v ORDER BY event_id, seat_no LIMIT 100")
+          .query((rs, n) ->
+              Finding.condition(
+                  check.invariant(),
+                  check.id(),
+                  rs.getObject("event_id", Long.class),
+                  rs.getObject("seat_no", Integer.class),
+                  check.message(),
+                  rs.getString("details")))
           .list()
           .forEach(findings::add);
     }

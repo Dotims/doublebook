@@ -1,62 +1,87 @@
 package dev.doublebook.auditor;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Reads the core's event table without skipping rows that commit late. */
 final class EventFeed {
 
+  private record Row(String txid, SeatEvent event) {}
+
   private final JdbcClient jdbc;
-  private String cursor = "0";
+  private final int pageSize;
+  private String lastTxid = "0";
+  private long lastId;
   private volatile Duration lag = Duration.ZERO;
 
-  EventFeed(JdbcClient jdbc) {
+  EventFeed(JdbcClient jdbc, int pageSize) {
     this.jdbc = jdbc;
+    this.pageSize = pageSize;
   }
 
-  List<SeatEvent> poll() {
+  /** Passes on every event that has become safe to read, one page at a time. */
+  void poll(Consumer<List<SeatEvent>> reader) {
     // Every transaction below this id has finished, so no event below it can still appear.
     String horizon =
         jdbc.sql("SELECT pg_snapshot_xmin(pg_current_snapshot())::text")
             .query(String.class)
             .single();
-    List<SeatEvent> events =
-        jdbc.sql(
-                """
-                SELECT id, type, event_id, seat_no, seat_version, hold_id, ticket_id, buyer_id,
-                       occurred_at, CAST(data->>'deadline' AS timestamptz) AS deadline
-                  FROM domain_event
-                 WHERE txid >= CAST(:cursor AS xid8) AND txid < CAST(:horizon AS xid8)
-                 ORDER BY txid, id
-                """)
-            .param("cursor", cursor)
-            .param("horizon", horizon)
-            .query((rs, n) ->
-                new SeatEvent(
-                    rs.getLong("id"),
-                    rs.getString("type"),
-                    rs.getLong("event_id"),
-                    rs.getInt("seat_no"),
-                    rs.getLong("seat_version"),
-                    rs.getObject("hold_id", UUID.class),
-                    rs.getObject("ticket_id", UUID.class),
-                    rs.getObject("buyer_id", UUID.class),
-                    rs.getObject("occurred_at", OffsetDateTime.class),
-                    rs.getObject("deadline", OffsetDateTime.class)))
-            .list();
-    Duration measured = lagBehind(horizon);
-    // Moved only after every query has succeeded, so a failed poll is read again.
-    cursor = horizon;
-    lag = measured;
-    return events;
+    List<Row> page = page(horizon);
+    while (!page.isEmpty()) {
+      Row last = page.getLast();
+      lastTxid = last.txid();
+      lastId = last.event().id();
+      reader.accept(page.stream().map(Row::event).toList());
+      page = page.size() < pageSize ? List.of() : page(horizon);
+    }
+    lag = lagBehind(horizon);
   }
 
   /** Age of the oldest committed event that an open transaction still keeps above the horizon. */
   Duration lag() {
     return lag;
+  }
+
+  private List<Row> page(String horizon) {
+    return jdbc.sql(
+            """
+            SELECT txid::text AS txid, id, type, event_id, seat_no, seat_version, hold_id,
+                   ticket_id, buyer_id, occurred_at,
+                   CAST(data->>'deadline' AS timestamptz) AS deadline
+              FROM domain_event
+             WHERE (txid, id) > (CAST(:lastTxid AS xid8), :lastId)
+               AND txid < CAST(:horizon AS xid8)
+             ORDER BY domain_event.txid, id
+             LIMIT :pageSize
+            """)
+        .param("lastTxid", lastTxid)
+        .param("lastId", lastId)
+        .param("horizon", horizon)
+        .param("pageSize", pageSize)
+        .query(EventFeed::row)
+        .list();
+  }
+
+  private static Row row(ResultSet rs, int n) throws SQLException {
+    return new Row(
+        rs.getString("txid"),
+        new SeatEvent(
+            rs.getLong("id"),
+            rs.getString("type"),
+            rs.getLong("event_id"),
+            rs.getInt("seat_no"),
+            rs.getLong("seat_version"),
+            rs.getObject("hold_id", UUID.class),
+            rs.getObject("ticket_id", UUID.class),
+            rs.getObject("buyer_id", UUID.class),
+            rs.getObject("occurred_at", OffsetDateTime.class),
+            rs.getObject("deadline", OffsetDateTime.class)));
   }
 
   private Duration lagBehind(String horizon) {

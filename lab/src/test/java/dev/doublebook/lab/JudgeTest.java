@@ -23,32 +23,26 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.MountableFile;
 
 /** The same race against the real core and the broken one. The judge must tell them apart. */
 class JudgeTest {
 
   private static final int BUYERS = 32;
-  private static final String CORE_PASSWORD = random();
-  private static final String AUDITOR_PASSWORD = random();
 
   @TempDir Path drafts;
 
   @Test
   void realCoreSurvivesTheRaceAndTheAuditorFindsNothing() throws Exception {
-    try (PostgreSQLContainer postgres = postgres();
-        ConfigurableApplicationContext core = core(postgres, false)) {
+    RealDatabase database = new RealDatabase();
+    try (ConfigurableApplicationContext core = core(database, false)) {
       int tickets = raceForSeatOne(core);
 
-      List<Finding> findings = auditor(postgres).runOnce();
+      List<Finding> findings = database.auditor(drafts, Duration.ofSeconds(10)).runOnce();
 
       assertThat(tickets).isEqualTo(1);
       assertThat(findings).isEmpty();
@@ -57,11 +51,11 @@ class JudgeTest {
 
   @Test
   void brokenCoreSellsTheSeatTwiceAndTheAuditorCatchesIt() throws Exception {
-    try (PostgreSQLContainer postgres = postgres();
-        ConfigurableApplicationContext core = core(postgres, true)) {
+    RealDatabase database = new RealDatabase();
+    try (ConfigurableApplicationContext core = core(database, true)) {
       int tickets = raceForSeatOne(core);
 
-      Auditor auditor = auditor(postgres);
+      Auditor auditor = database.auditor(drafts, Duration.ofSeconds(10));
       List<Finding> findings = auditor.runOnce();
 
       assertThat(tickets).isGreaterThan(1);
@@ -82,9 +76,9 @@ class JudgeTest {
 
   @Test
   void auditorIsBlindWhileAnOpenTransactionHidesNewEvents() throws Exception {
-    try (PostgreSQLContainer postgres = postgres();
-        ConfigurableApplicationContext core = core(postgres, false)) {
-      Auditor auditor = auditor(postgres, Duration.ofMillis(200));
+    RealDatabase database = new RealDatabase();
+    try (ConfigurableApplicationContext core = core(database, false)) {
+      Auditor auditor = database.auditor(drafts, Duration.ofMillis(200));
       try (Connection open = core.getBean(DataSource.class).getConnection()) {
         open.setAutoCommit(false);
         try (Statement statement = open.createStatement()) {
@@ -148,56 +142,18 @@ class JudgeTest {
         .single();
   }
 
-  private Auditor auditor(PostgreSQLContainer postgres) {
-    return auditor(postgres, Duration.ofSeconds(10));
-  }
-
-  private Auditor auditor(PostgreSQLContainer postgres, Duration gapGrace) {
-    PGSimpleDataSource dataSource = new PGSimpleDataSource();
-    dataSource.setUrl(postgres.getJdbcUrl());
-    dataSource.setUser("auditor");
-    dataSource.setPassword(AUDITOR_PASSWORD);
-    Flyway.configure()
-        .dataSource(dataSource)
-        .schemas("audit")
-        .defaultSchema("audit")
-        .locations("classpath:db/audit")
-        .load()
-        .migrate();
-    return new Auditor(JdbcClient.create(dataSource), drafts, gapGrace);
-  }
-
-  private static ConfigurableApplicationContext core(PostgreSQLContainer postgres, boolean broken) {
+  private static ConfigurableApplicationContext core(RealDatabase database, boolean broken) {
     return new SpringApplicationBuilder(CoreApplication.class)
         .run(
-            "--spring.datasource.url=" + postgres.getJdbcUrl(),
-            "--spring.datasource.password=" + CORE_PASSWORD,
-            "--doublebook.token-secret=" + random(),
+            "--spring.datasource.url=" + database.url,
+            "--spring.datasource.password=" + RealDatabase.CORE_PASSWORD,
+            "--doublebook.token-secret=" + RealDatabase.random(),
             "--server.port=0",
             "--doublebook.reaper-interval=1h",
             "--doublebook.sabotage=" + broken);
   }
 
-  private static PostgreSQLContainer postgres() {
-    Path init = Path.of(System.getProperty("doublebook.rootDir"), "deploy/postgres/init.sql");
-    PostgreSQLContainer container =
-        new PostgreSQLContainer("postgres:19")
-            .withDatabaseName("doublebook")
-            .withEnv("CORE_DB_PASSWORD", CORE_PASSWORD)
-            .withEnv("AUDITOR_DB_PASSWORD", AUDITOR_PASSWORD)
-            .withCopyFileToContainer(
-                MountableFile.forHostPath(init), "/docker-entrypoint-initdb.d/01-init.sql")
-            .withCreateContainerCmdModifier(
-                cmd -> cmd.getHostConfig().withMemory(512L * 1024 * 1024));
-    container.start();
-    return container;
-  }
-
   private static String key() {
     return UUID.randomUUID().toString();
-  }
-
-  private static String random() {
-    return (UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", "");
   }
 }

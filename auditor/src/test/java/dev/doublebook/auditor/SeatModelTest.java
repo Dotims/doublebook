@@ -81,6 +81,33 @@ class SeatModelTest {
   }
 
   @Test
+  void ticketForAnotherBuyerThanTheOneWhoHeldTheSeatBreaksI8() {
+    seat.apply(held(first, T0));
+    SeatEvent toSomeoneElse =
+        new SeatEvent(
+            2,
+            "SEAT_SOLD",
+            1,
+            7,
+            2,
+            first,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            T0.plusSeconds(1),
+            null);
+
+    assertBroken(seat.apply(toSomeoneElse), "I8", "history/sold-to-other-buyer");
+  }
+
+  @Test
+  void holdWithoutADeadlineBreaksI6AndDoesNotStopTheAudit() {
+    assertBroken(
+        seat.apply(event("SEAT_HELD", first, null, T0, null)), "I6", "history/no-deadline");
+
+    assertThat(seat.apply(held(second, T0.plusSeconds(1)))).isEmpty();
+  }
+
+  @Test
   void freeingForAHoldThatDoesNotOwnTheSeatBreaksI2() {
     seat.apply(held(first, T0));
 

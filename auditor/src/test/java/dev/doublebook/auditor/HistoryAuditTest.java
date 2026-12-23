@@ -23,47 +23,47 @@ class HistoryAuditTest {
 
   @Test
   void eventsThatArriveOutOfOrderAreAppliedInVersionOrder() {
-    assertThat(audit.accept(List.of(sold(1, 2)), NOW)).isEmpty();
+    assertThat(audit.accept(List.of(sold(1, 2)))).isEmpty();
     assertThat(audit.applied()).isZero();
 
-    assertThat(audit.accept(List.of(held(1, 1)), NOW)).isEmpty();
+    assertThat(audit.accept(List.of(held(1, 1)))).isEmpty();
     assertThat(audit.applied()).isEqualTo(2);
   }
 
   @Test
   void versionThatWasAlreadyAppliedBreaksI12() {
-    audit.accept(List.of(held(1, 1)), NOW);
+    audit.accept(List.of(held(1, 1)));
 
-    assertThat(audit.accept(List.of(held(1, 1)), NOW))
+    assertThat(audit.accept(List.of(held(1, 1))))
         .extracting(Finding::checkId)
         .containsExactly("history/version-reused");
   }
 
   @Test
   void versionThatIsAlreadyWaitingBreaksI12() {
-    audit.accept(List.of(sold(1, 2)), NOW);
+    audit.accept(List.of(sold(1, 2)));
 
-    assertThat(audit.accept(List.of(sold(1, 2)), NOW))
+    assertThat(audit.accept(List.of(sold(1, 2))))
         .extracting(Finding::checkId)
         .containsExactly("history/version-reused");
   }
 
   @Test
   void seatsDoNotShareVersions() {
-    assertThat(audit.accept(List.of(held(1, 1), held(2, 1)), NOW)).isEmpty();
+    assertThat(audit.accept(List.of(held(1, 1), held(2, 1)))).isEmpty();
     assertThat(audit.seatsTracked()).isEqualTo(2);
   }
 
   @Test
   void illegalStepIsReportedWhenItsTurnComes() {
-    assertThat(audit.accept(List.of(sold(1, 1)), NOW))
+    assertThat(audit.accept(List.of(sold(1, 1))))
         .extracting(Finding::checkId)
         .containsExactly("history/sold-to-non-owner");
   }
 
   @Test
   void gapOlderThanTheGracePeriodBreaksI12() {
-    audit.accept(List.of(sold(1, 2)), NOW);
+    audit.accept(List.of(sold(1, 2)));
 
     assertThat(audit.gaps(NOW)).isEmpty();
     assertThat(audit.gaps(NOW.plus(GRACE))).isEmpty();
@@ -74,20 +74,20 @@ class HistoryAuditTest {
 
   @Test
   void gapThatClosesInTimeIsForgotten() {
-    audit.accept(List.of(sold(1, 2)), NOW);
+    audit.accept(List.of(sold(1, 2)));
     audit.gaps(NOW);
-    audit.accept(List.of(held(1, 1)), NOW.plusSeconds(1));
+    audit.accept(List.of(held(1, 1)));
 
     assertThat(audit.gaps(NOW.plus(GRACE).plusSeconds(5))).isEmpty();
   }
 
   @Test
   void laterGapOnTheSameSeatGetsItsOwnGracePeriod() {
-    audit.accept(List.of(sold(1, 2)), NOW);
+    audit.accept(List.of(sold(1, 2)));
     audit.gaps(NOW);
-    audit.accept(List.of(held(1, 1)), NOW.plusSeconds(1));
+    audit.accept(List.of(held(1, 1)));
     Instant secondGap = NOW.plusSeconds(11);
-    audit.accept(List.of(held(1, 4)), secondGap);
+    audit.accept(List.of(held(1, 4)));
 
     assertThat(audit.gaps(secondGap)).isEmpty();
     assertThat(audit.gaps(secondGap.plus(GRACE).plusMillis(1)))

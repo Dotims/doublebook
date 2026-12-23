@@ -28,7 +28,7 @@ final class HistoryAudit {
     this.gapGrace = gapGrace;
   }
 
-  List<Finding> accept(List<SeatEvent> events, Instant now) {
+  List<Finding> accept(List<SeatEvent> events) {
     List<Finding> findings = new ArrayList<>();
     for (SeatEvent event : events) {
       Track track =
@@ -36,10 +36,10 @@ final class HistoryAudit {
       if (event.seatVersion() < track.nextVersion
           || track.waiting.containsKey(event.seatVersion())) {
         findings.add(
-            Finding.onSeat(
+            Finding.brokenBy(
+                event,
                 "I12",
                 "history/version-reused",
-                event,
                 "Seat version " + event.seatVersion() + " appears twice"));
         continue;
       }
@@ -52,18 +52,21 @@ final class HistoryAudit {
   /** Seats whose next event has been missing for longer than the grace period. */
   List<Finding> gaps(Instant now) {
     List<Finding> findings = new ArrayList<>();
-    for (Track track : seats.values()) {
+    for (Map.Entry<SeatKey, Track> seat : seats.entrySet()) {
+      Track track = seat.getValue();
       if (track.waiting.isEmpty()) {
         track.gapSince = null;
       } else if (track.gapSince == null) {
         track.gapSince = now;
       } else if (Duration.between(track.gapSince, now).compareTo(gapGrace) > 0) {
         findings.add(
-            Finding.onSeat(
+            Finding.condition(
                 "I12",
                 "history/missing-event",
-                track.waiting.firstEntry().getValue(),
-                "Seat version " + track.nextVersion + " never arrived"));
+                seat.getKey().eventId(),
+                seat.getKey().seatNo(),
+                "An event of this seat never arrived",
+                "{\"missingVersion\": " + track.nextVersion + "}"));
       }
     }
     return findings;

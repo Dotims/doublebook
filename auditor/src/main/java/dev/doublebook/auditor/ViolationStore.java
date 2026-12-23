@@ -5,12 +5,17 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Types;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** Records each violation once, with a copy of the facts taken at the moment of detection. */
+/** Keeps every violation with a copy of the facts taken at the moment of detection. */
 public final class ViolationStore {
 
   public record Violation(
@@ -20,9 +25,17 @@ public final class ViolationStore {
       String subject,
       String message,
       OffsetDateTime detectedAt,
+      OffsetDateTime endedAt,
       @JsonRawValue String details,
       @JsonRawValue String evidence,
       String draftPath) {}
+
+  private static final String SELECT =
+      """
+      SELECT id, invariant, check_id, subject, message, detected_at, ended_at,
+             details::text AS details, evidence::text AS evidence, draft_path
+        FROM audit.violation
+      """;
 
   private final JdbcClient jdbc;
   private final Path draftsDir;
@@ -32,51 +45,84 @@ public final class ViolationStore {
     this.draftsDir = draftsDir;
   }
 
-  /** Returns true if this violation is new. */
-  boolean record(Finding finding) {
+  /** An event that broke a rule. False if it is on record, for example from before a restart. */
+  boolean record(Finding brokenByEvent) {
     boolean known =
-        jdbc.sql("SELECT count(*) FROM audit.violation WHERE check_id = :c AND subject = :s")
-                .param("c", finding.checkId())
-                .param("s", finding.subject())
-                .query(Integer.class)
-                .single()
-            > 0;
-    if (known) {
-      return false;
-    }
-    String evidence = freeze(finding);
-    Optional<Long> id =
         jdbc.sql(
                 """
-                INSERT INTO audit.violation (invariant, check_id, subject, message, details,
-                                             evidence)
-                VALUES (:invariant, :checkId, :subject, :message, CAST(:details AS jsonb),
-                        CAST(:evidence AS jsonb))
-                ON CONFLICT (check_id, subject) DO NOTHING
-                RETURNING id
+                SELECT EXISTS (SELECT 1 FROM audit.violation
+                                WHERE check_id = :check AND domain_event_id = :event)
                 """)
-            .param("invariant", finding.invariant())
-            .param("checkId", finding.checkId())
-            .param("subject", finding.subject())
-            .param("message", finding.message())
-            .param("details", finding.detailsJson())
-            .param("evidence", evidence)
-            .query(Long.class)
-            .optional();
-    id.ifPresent(violationId -> writeDraft(violationId, finding, evidence));
-    return id.isPresent();
+            .param("check", brokenByEvent.checkId())
+            .param("event", brokenByEvent.domainEventId())
+            .query(Boolean.class)
+            .single();
+    if (!known) {
+      insert(brokenByEvent);
+    }
+    return !known;
+  }
+
+  /**
+   * Takes the conditions that are violated right now. Opens a violation for each new one, ends the
+   * ones that are gone, and returns the new ones.
+   */
+  List<Finding> update(List<Finding> conditions) {
+    record Open(long id, String checkId, String subject) {}
+    Map<List<String>, Long> open = new HashMap<>();
+    jdbc.sql(
+            """
+            SELECT id, check_id, subject FROM audit.violation
+             WHERE domain_event_id IS NULL AND ended_at IS NULL
+            """)
+        .query(Open.class)
+        .list()
+        .forEach(v -> open.put(List.of(v.checkId(), v.subject()), v.id()));
+    Set<List<String>> seen = new HashSet<>();
+    List<Finding> fresh = new ArrayList<>();
+    for (Finding condition : conditions) {
+      List<String> key = List.of(condition.checkId(), condition.subject());
+      if (seen.add(key) && open.remove(key) == null) {
+        insert(condition);
+        fresh.add(condition);
+      }
+    }
+    for (long gone : open.values()) {
+      jdbc.sql("UPDATE audit.violation SET ended_at = clock_timestamp() WHERE id = :id")
+          .param("id", gone)
+          .update();
+    }
+    return fresh;
+  }
+
+  /** A report draft for every violation that has none yet, also after a crash in between. */
+  void writeDrafts() {
+    jdbc.sql(SELECT + " WHERE draft_path IS NULL ORDER BY id")
+        .query(Violation.class)
+        .list()
+        .forEach(this::writeDraft);
+  }
+
+  private void insert(Finding finding) {
+    jdbc.sql(
+            """
+            INSERT INTO audit.violation (invariant, check_id, subject, domain_event_id, message,
+                                   details, evidence)
+            VALUES (:invariant, :checkId, :subject, :domainEventId, :message,
+                    CAST(:details AS jsonb), CAST(:evidence AS jsonb))
+            """)
+        .param("invariant", finding.invariant())
+        .param("checkId", finding.checkId())
+        .param("subject", finding.subject())
+        .param("domainEventId", finding.domainEventId(), Types.BIGINT)
+        .param("message", finding.message())
+        .param("details", finding.detailsJson())
+        .param("evidence", freeze(finding))
+        .update();
   }
 
   List<Violation> all() {
-    return jdbc.sql(
-            """
-            SELECT id, invariant, check_id, subject, message, detected_at, details::text AS details,
-                   evidence::text AS evidence, draft_path
-              FROM audit.violation
-             ORDER BY id
-            """)
-        .query(Violation.class)
-        .list();
+    return jdbc.sql(SELECT + " ORDER BY id").query(Violation.class).list();
   }
 
   int count() {
@@ -109,8 +155,8 @@ public final class ViolationStore {
         .single();
   }
 
-  private void writeDraft(long id, Finding finding, String evidence) {
-    String name = "incident-draft-%04d-%s.md".formatted(id, finding.invariant());
+  private void writeDraft(Violation violation) {
+    String name = "incident-draft-%04d-%s.md".formatted(violation.id(), violation.invariant());
     String body =
         """
         # Incident draft %d: %s violated
@@ -143,21 +189,21 @@ public final class ViolationStore {
         - Regression test
         """
             .formatted(
-                id,
-                finding.invariant(),
-                finding.invariant(),
-                finding.checkId(),
-                finding.subject(),
-                finding.message(),
-                finding.detailsJson(),
-                evidence);
+                violation.id(),
+                violation.invariant(),
+                violation.invariant(),
+                violation.checkId(),
+                violation.subject(),
+                violation.message(),
+                violation.details(),
+                violation.evidence());
     try {
       Files.createDirectories(draftsDir);
       Path draft = draftsDir.resolve(name);
       Files.writeString(draft, body);
       jdbc.sql("UPDATE audit.violation SET draft_path = :path WHERE id = :id")
           .param("path", draft.toString())
-          .param("id", id)
+          .param("id", violation.id())
           .update();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
