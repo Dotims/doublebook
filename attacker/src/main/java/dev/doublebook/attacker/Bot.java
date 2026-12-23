@@ -6,14 +6,13 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
 
 /** Attacks around the clock, one scenario after another. */
 final class Bot implements Runnable {
 
   /**
    * @param runs attacks that ended with a clear result
-   * @param attempts requests sent in those attacks
+   * @param attempts requests to hold, buy or give back a seat in those attacks
    * @param unclear attacks that say nothing, because the sale did not answer
    */
   record Report(
@@ -24,8 +23,6 @@ final class Bot implements Runnable {
       long unclear,
       List<Result> latest) {}
 
-  private record Attack(String name, Callable<Result> run) {}
-
   private final List<Attack> round;
   private final long pauseMs;
   private final Instant startedAt = Instant.now();
@@ -35,14 +32,9 @@ final class Bot implements Runnable {
   private long broken;
   private long unclear;
 
-  Bot(Scenarios scenarios, long pauseMs) {
+  Bot(List<Attack> round, long pauseMs) {
+    this.round = round;
     this.pauseMs = pauseMs;
-    this.round =
-        List.of(
-            new Attack("race-one-seat", () -> scenarios.raceOneSeat(50)),
-            new Attack("replay", () -> scenarios.replay(20)),
-            new Attack("steal-hold", scenarios::stealHold),
-            new Attack("sweep", () -> scenarios.sweep(20, 60)));
   }
 
   @Override
@@ -50,22 +42,12 @@ final class Bot implements Runnable {
     try {
       while (true) {
         for (Attack attack : round) {
-          note(resultOf(attack));
+          note(attack.run());
           Thread.sleep(pauseMs);
         }
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-    }
-  }
-
-  private static Result resultOf(Attack attack) throws InterruptedException {
-    try {
-      return attack.run().call();
-    } catch (InterruptedException e) {
-      throw e;
-    } catch (Exception e) {
-      return new Result(attack.name(), 0, "could not run: " + e, Outcome.UNCLEAR);
     }
   }
 

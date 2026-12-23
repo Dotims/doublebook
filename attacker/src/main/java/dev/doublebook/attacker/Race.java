@@ -100,10 +100,11 @@ final class Race {
             checkouts.add(
                 pool.submit(() -> {
                   double start = since(zero[0]);
-                  Api.Reply bought = api.checkout(token, hold, Api.key());
+                  Api.Reply bought = api.checkout(token, hold, Scenarios.OK, Api.key());
                   listener.step(
                       "checkout",
                       new Checkout(copy, start, since(zero[0]), bought.status(), bought.code()));
+                  api.await(token, bought);
                 }));
           }
         }

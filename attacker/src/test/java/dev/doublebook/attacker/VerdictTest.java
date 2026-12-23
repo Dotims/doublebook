@@ -34,6 +34,7 @@ class VerdictTest {
   private int requests = 100;
   private int missing = 1;
   private double requestLag;
+  private double moneyLag;
 
   @BeforeEach
   void startStub() throws IOException {
@@ -44,7 +45,8 @@ class VerdictTest {
           byte[] body =
               """
               {"startedAt": "%s", "checksRun": %d, "eventsChecked": %d, "violations": %d,
-               "blind": %s, "feedLagSeconds": %s, "secondsSinceLastCheck": 0.01, "wire": %s}
+               "blind": %s, "feedLagSeconds": %s, "secondsSinceLastCheck": 0.01, "wire": %s,
+               "money": {"lagSeconds": %s}}
               """
                   .formatted(
                       startedAt,
@@ -53,7 +55,8 @@ class VerdictTest {
                       violations,
                       blind,
                       lag,
-                      withRequestLog ? requestLog() : null)
+                      withRequestLog ? requestLog() : null,
+                      moneyLag)
                   .getBytes(StandardCharsets.UTF_8);
           exchange.sendResponseHeaders(status, body.length);
           try (OutputStream out = exchange.getResponseBody()) {
@@ -98,6 +101,14 @@ class VerdictTest {
     requestLag = 5;
 
     assertThat(Verdict.await(api, before, PATIENCE).obstacle()).contains("not read every request");
+  }
+
+  @Test
+  void noVerdictWhileTheLedgerOfTheProviderIsUnread() throws Exception {
+    Verdict.Before before = Verdict.Before.read(api);
+    moneyLag = 5;
+
+    assertThat(Verdict.await(api, before, PATIENCE).obstacle()).contains("not read the ledger");
   }
 
   @Test

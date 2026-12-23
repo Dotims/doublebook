@@ -48,8 +48,8 @@ record Verdict(
       Api.Reply status = api.auditStatus();
       JsonNode body = status.body();
       if (status.ok() && enoughChecks < 0) {
-        // Two more: the first may have begun before the last attack transaction committed.
-        enoughChecks = body.path("checksRun").asLong() + 2;
+        // The first may have begun before the attack was over, and one about money has to repeat.
+        enoughChecks = body.path("checksRun").asLong() + 3;
       }
       String obstacle = obstacle(status, before, enoughChecks, sinceAttack);
       if (obstacle == null) {
@@ -89,6 +89,9 @@ record Verdict(
     }
     if (requests.path("lagSeconds").asDouble(0) >= sinceAttack) {
       return "it has not read every request of the attack";
+    }
+    if (body.path("money").path("lagSeconds").asDouble(0) >= sinceAttack) {
+      return "it has not read the ledger of the payment provider since the attack";
     }
     if (body.path("blind").asBoolean()) {
       return "it is blind";

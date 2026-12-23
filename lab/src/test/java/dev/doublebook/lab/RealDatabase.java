@@ -23,7 +23,7 @@ import org.testcontainers.utility.MountableFile;
  * A database of its own for each test, set up by the init script and with the roles of the real
  * one.
  */
-final class RealDatabase {
+public final class RealDatabase {
 
   private static final String CORE_PASSWORD = random();
   private static final String AUDITOR_PASSWORD = random();
@@ -37,7 +37,7 @@ final class RealDatabase {
   private final DataSource core;
   private final DataSource auditor;
 
-  RealDatabase() {
+  public RealDatabase() {
     String name = "test_" + COUNT.incrementAndGet();
     JdbcClient.create(ADMIN).sql("CREATE DATABASE " + name + " TEMPLATE doublebook").update();
     url = url(name);
@@ -52,10 +52,20 @@ final class RealDatabase {
     return startCore(broken, PROVIDER, PROVIDER.url());
   }
 
+  /** The other tests decide themselves when an expired hold ends. Here it happens as usual. */
+  public ConfigurableApplicationContext openSale(boolean broken) {
+    return startCore(broken, PROVIDER, PROVIDER.url(), "1s");
+  }
+
   /**
    * @param providerUrl where the core thinks the provider is
    */
   ConfigurableApplicationContext startCore(boolean broken, PaymentSim provider, URI providerUrl) {
+    return startCore(broken, provider, providerUrl, "1h");
+  }
+
+  private ConfigurableApplicationContext startCore(
+      boolean broken, PaymentSim provider, URI providerUrl, String reaperInterval) {
     ConfigurableApplicationContext context =
         new SpringApplicationBuilder(CoreApplication.class)
             .run(
@@ -68,7 +78,7 @@ final class RealDatabase {
                 "--doublebook.payments.webhook-secret=" + provider.settings().webhookSecret(),
                 "--doublebook.payments.poll-interval=50ms",
                 "--doublebook.payments.longest-pause=500ms",
-                "--doublebook.reaper-interval=1h",
+                "--doublebook.reaper-interval=" + reaperInterval,
                 "--doublebook.sabotage=" + broken);
     String port = context.getEnvironment().getRequiredProperty("local.server.port");
     provider.sendNoticesTo(URI.create("http://localhost:" + port + "/api/v1/webhooks/payments"));

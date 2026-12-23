@@ -7,12 +7,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** Runs attack scenarios against your own instance and asks the auditor for the verdict. */
 public final class Main {
 
   private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1", "[::1]");
   private static final Duration VERDICT_WAIT = Duration.ofSeconds(30);
+  private static final Duration PURCHASE_WAIT = Duration.ofSeconds(30);
+  private static final int BOT_BUYERS = 50;
 
   private Main() {}
 
@@ -37,50 +41,40 @@ public final class Main {
       System.exit(2);
     }
 
-    Api api = new Api(target, System.getenv("DOUBLEBOOK_ATTACK_KEY"));
-    Scenarios scenarios = new Scenarios(api);
     if (scenario.equals("serve")) {
-      serve(args, api, scenarios);
+      serve(args, () -> api(target));
       return;
     }
-    Verdict.Before before = Verdict.Before.read(api);
-
-    List<Scenarios.Result> results = new ArrayList<>();
-    if (scenario.equals("all") || scenario.equals("race-one-seat")) {
-      results.add(scenarios.raceOneSeat(buyers));
-    }
-    if (scenario.equals("all") || scenario.equals("replay")) {
-      results.add(scenarios.replay(Math.min(buyers, 50)));
-    }
-    if (scenario.equals("all") || scenario.equals("steal-hold")) {
-      results.add(scenarios.stealHold());
-    }
-    if (scenario.equals("all") || scenario.equals("sweep")) {
-      results.add(scenarios.sweep(40, buyers));
-    }
-    if (results.isEmpty()) {
+    Api api = api(target);
+    List<Attack> kit = Attack.kit(api, buyers);
+    List<Attack> chosen =
+        kit.stream().filter(a -> scenario.equals("all") || scenario.equals(a.name())).toList();
+    if (chosen.isEmpty()) {
       System.err.println(
-          "Unknown scenario. Use: all, race-one-seat, replay, steal-hold, sweep, serve");
+          "Unknown scenario. Use: all, serve, "
+              + kit.stream().map(Attack::name).collect(Collectors.joining(", ")));
       System.exit(2);
     }
-    Verdict verdict = Verdict.await(api, before, VERDICT_WAIT);
 
-    long attempts = 0;
-    for (Scenarios.Result result : results) {
+    Verdict.Before before = Verdict.Before.read(api);
+    List<Scenarios.Result> results = new ArrayList<>();
+    for (Attack attack : chosen) {
+      Scenarios.Result result = attack.run();
       System.out.printf(
-          "%-14s %-7s  %s%n",
+          "%-21s  %-7s  %s%n",
           result.name(), result.outcome().name().toLowerCase(Locale.ROOT), result.observed());
-      attempts += result.attempts();
+      results.add(result);
     }
+    Verdict verdict = Verdict.await(api, before, VERDICT_WAIT);
     if (!verdict.given()) {
-      System.out.println("auditor        no verdict: " + verdict.obstacle());
+      System.out.println("auditor: no verdict, " + verdict.obstacle());
       System.exit(exitCode(results, 0, false));
     }
     System.out.printf(
-        "auditor        %d new violations after %d attempts (requests read: %d, seat events"
-            + " checked: %d, last check %.1f s ago)%n",
+        "auditor: %d new violations after %d attempts (requests read: %d, seat events checked: %d,"
+            + " last check %.1f s ago)%n",
         verdict.newViolations(),
-        attempts,
+        results.stream().mapToLong(Scenarios.Result::attempts).sum(),
         verdict.requestsRead(),
         verdict.eventsChecked(),
         verdict.lastCheckSecondsAgo());
@@ -97,6 +91,10 @@ public final class Main {
     System.exit(exitCode(results, verdict.newViolations(), true));
   }
 
+  private static Api api(URI target) {
+    return new Api(target, System.getenv("DOUBLEBOOK_ATTACK_KEY"), PURCHASE_WAIT);
+  }
+
   /** 1 if anything was broken, 3 if something could not be judged, 0 only if every rule held. */
   static int exitCode(List<Scenarios.Result> results, int violations, boolean audited) {
     if (violations > 0 || results.stream().anyMatch(r -> r.outcome() == Outcome.BROKEN)) {
@@ -107,11 +105,13 @@ public final class Main {
   }
 
   /** Races on request, the bot and a few ordinary visitors, for as long as the process runs. */
-  private static void serve(String[] args, Api api, Scenarios scenarios) throws Exception {
-    Bot bot = new Bot(scenarios, Long.parseLong(option(args, "--bot-pause-ms", "10000")));
-    Crowd crowd = new Crowd(api, Long.parseLong(option(args, "--crowd-pause-ms", "1000")));
+  private static void serve(String[] args, Supplier<Api> api) throws Exception {
+    // Each has its own client, because the bot counts everything that goes through its one.
+    long botPause = Long.parseLong(option(args, "--bot-pause-ms", "10000"));
+    Bot bot = new Bot(Attack.kit(api.get(), BOT_BUYERS), botPause);
+    Crowd crowd = new Crowd(api.get(), Long.parseLong(option(args, "--crowd-pause-ms", "1000")));
     int port = Integer.parseInt(option(args, "--port", "18084"));
-    Service service = new Service(api, bot, port);
+    Service service = new Service(api.get(), bot, port);
     System.out.println("listening on " + service.start());
     service.raceOnce(120);
     Thread.ofVirtual().start(crowd);

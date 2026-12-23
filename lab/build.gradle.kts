@@ -4,6 +4,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-webmvc")
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
 
+  testImplementation(project(":attacker"))
   testImplementation(project(":auditor"))
   testImplementation(project(":payment-sim"))
   testImplementation("org.springframework.boot:spring-boot-starter-test")

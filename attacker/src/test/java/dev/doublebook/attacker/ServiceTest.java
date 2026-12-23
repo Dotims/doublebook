@@ -50,7 +50,7 @@ class ServiceTest {
             reply(
                 e,
                 seatSold.compareAndSet(false, true) ? 201 : 409,
-                "{\"code\":\"HOLD_ALREADY_PAID\"}"));
+                "{\"code\":\"HOLD_CHECKED_OUT\"}"));
     core.createContext(
         "/api/v1/events/7/seats", e -> reply(e, 200, "[{\"status\":\"SOLD\",\"version\":2}]"));
     core.createContext("/api/v1/tickets", e -> reply(e, 200, "[{\"ticketId\":\"k\"}]"));
@@ -66,7 +66,7 @@ class ServiceTest {
     core.start();
     URI base = URI.create("http://127.0.0.1:" + core.getAddress().getPort());
     Api api = new Api(base);
-    service = new Service(api, new Bot(new Scenarios(api), 1), 0);
+    service = new Service(api, new Bot(List.of(), 1), 0);
     address = URI.create("http://127.0.0.1:" + service.start());
   }
 

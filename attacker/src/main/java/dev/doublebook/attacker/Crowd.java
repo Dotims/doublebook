@@ -11,6 +11,9 @@ final class Crowd implements Runnable {
   private static final int CHANCE_TO_BUY = 6;
   private static final int CHANCE_TO_LEAVE_A_HOLD = 3;
 
+  /** Test cards of the payment provider. Most payments simply work. */
+  private static final List<String> CARDS = List.of("ok", "ok", "ok", "ok", "slow", "declined");
+
   private final Api api;
   private final long pauseMs;
 
@@ -57,7 +60,8 @@ final class Crowd implements Runnable {
     }
     int choice = random.nextInt(100);
     if (choice < CHANCE_TO_BUY) {
-      api.checkout(visitor.token(), holdId, Api.key());
+      String card = CARDS.get(random.nextInt(CARDS.size()));
+      api.buy(visitor.token(), holdId, card, Api.key());
     } else if (choice >= CHANCE_TO_BUY + CHANCE_TO_LEAVE_A_HOLD) {
       api.release(visitor.token(), holdId);
     }
