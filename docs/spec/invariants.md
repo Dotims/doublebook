@@ -148,7 +148,7 @@ If the API answered that a hold was created or a ticket was issued, the database
 
 ### I12. Audit integrity
 
-Every committed state change writes exactly one event in the same transaction, events of one seat carry consecutive versions, and the auditor sees all of them. If the auditor finds a gap it cannot close within the grace period, it reports itself blind. It never reports 0 violations over data it has not seen.
+Every committed state change writes exactly one event in the same transaction, events of one seat carry consecutive versions, and the auditor sees all of them. If the auditor finds a gap it cannot close within the grace period, it reports itself blind. It does the same when committed events stay out of its reach behind an open transaction for longer than the grace period. It never reports 0 violations over data it has not seen.
 
 A blind auditor is reported in its own category on the evidence page. Blinding the judge is a finding and gets an incident report.
 
@@ -207,7 +207,7 @@ Updated with every stage. Last update: 2026-12-23, stage 1 in progress.
 | I6 (b) | the `T_max` bound; no extension exists yet | state query | not yet |
 | I7 | yes | not yet, it needs the wire log | `replay` |
 | I8 | yes | not yet, it needs the wire log | `steal-hold` |
-| I12 | yes, against the event table | version gaps and reuse | not yet |
+| I12 | yes, against the event table | version gaps and reuse, events held back by an open transaction | not yet |
 
 I4, I5, I9, I10 and I11 belong to later stages and nothing here claims them.
 

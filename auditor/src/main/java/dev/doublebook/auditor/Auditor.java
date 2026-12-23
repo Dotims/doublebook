@@ -19,12 +19,14 @@ public final class Auditor {
       int seatsTracked,
       int stateChecks,
       int violations,
-      boolean blind) {}
+      boolean blind,
+      double feedLagSeconds) {}
 
   private final EventFeed feed;
   private final HistoryAudit history;
   private final StateAudit state;
   private final ViolationStore store;
+  private final Duration gapGrace;
   private final Instant startedAt = Instant.now();
 
   private volatile Instant lastCheckAt;
@@ -36,6 +38,7 @@ public final class Auditor {
     this.history = new HistoryAudit(gapGrace);
     this.state = new StateAudit(jdbc);
     this.store = new ViolationStore(jdbc, draftsDir);
+    this.gapGrace = gapGrace;
   }
 
   /** One full check: new events through the seat model, then every state query. */
@@ -43,7 +46,7 @@ public final class Auditor {
     Instant now = Instant.now();
     List<Finding> findings = new ArrayList<>(history.accept(feed.poll(), now));
     List<Finding> gaps = history.gaps(now);
-    blind = !gaps.isEmpty();
+    blind = !gaps.isEmpty() || feed.lag().compareTo(gapGrace) > 0;
     findings.addAll(gaps);
     findings.addAll(state.run());
     List<Finding> fresh = findings.stream().filter(store::record).toList();
@@ -63,7 +66,8 @@ public final class Auditor {
         history.seatsTracked(),
         StateAudit.CHECKS.size(),
         store.count(),
-        blind);
+        blind,
+        feed.lag().toMillis() / 1000.0);
   }
 
   public List<ViolationStore.Violation> violations() {

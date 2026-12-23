@@ -1,5 +1,6 @@
 package dev.doublebook.auditor;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -10,6 +11,7 @@ final class EventFeed {
 
   private final JdbcClient jdbc;
   private String cursor = "0";
+  private volatile Duration lag = Duration.ZERO;
 
   EventFeed(JdbcClient jdbc) {
     this.jdbc = jdbc;
@@ -45,7 +47,30 @@ final class EventFeed {
                     rs.getObject("occurred_at", OffsetDateTime.class),
                     rs.getObject("deadline", OffsetDateTime.class)))
             .list();
+    Duration measured = lagBehind(horizon);
+    // Moved only after every query has succeeded, so a failed poll is read again.
     cursor = horizon;
+    lag = measured;
     return events;
+  }
+
+  /** Age of the oldest committed event that an open transaction still keeps above the horizon. */
+  Duration lag() {
+    return lag;
+  }
+
+  private Duration lagBehind(String horizon) {
+    Double seconds =
+        jdbc.sql(
+                """
+                SELECT CAST(COALESCE(EXTRACT(EPOCH FROM clock_timestamp() - min(occurred_at)), 0)
+                         AS double precision)
+                  FROM domain_event
+                 WHERE txid >= CAST(:horizon AS xid8)
+                """)
+            .param("horizon", horizon)
+            .query(Double.class)
+            .single();
+    return Duration.ofMillis(Math.round(Math.max(0, seconds) * 1000));
   }
 }

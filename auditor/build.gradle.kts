@@ -16,4 +16,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-actuator")
   runtimeOnly("org.flywaydb:flyway-database-postgresql")
   runtimeOnly("org.postgresql:postgresql")
+
+  testImplementation("org.postgresql:postgresql")
+  testImplementation("org.testcontainers:testcontainers-postgresql")
 }

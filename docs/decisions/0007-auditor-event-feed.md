@@ -23,5 +23,5 @@ Reading `WHERE id > last_seen` loses rows. An id is assigned when a row is inser
 
 ## Consequences
 
-- A long transaction anywhere in the database holds the horizon back and delays the audit of everything behind it. The delay is visible as the age of the last check and will get its own metric with the monitoring work.
+- A long transaction anywhere in the database holds the horizon back and delays the audit of everything behind it. The auditor measures that delay as the age of the oldest committed event it may not read yet and shows it in its status as `feedLagSeconds`. Once the delay exceeds the same 10 seconds, the auditor reports itself as blind.
 - The same rule gives the outbox relay planned for stage 2 a safe order for publishing to Kafka.

@@ -97,8 +97,6 @@ No run so far has broken an invariant in the real core. When one does, its repor
 - Flyway 12.11 warns that PostgreSQL 19 is newer than the versions it was verified with. The migrations run, and the tests use the same version.
 
 An independent review on 2026-12-23 found no way to sell a seat twice. It did find gaps in the judge and in the attack kit. The ones in the kit are fixed and have tests. These are still open:
-
-- A transaction left open in the database stops the auditor from reading new events. Today it does not report itself blind in that case, so its checks look fresh while nothing new is being judged.
 - The auditor counts a violation once per check and seat. A second, unrelated break of the same check on the same seat is not counted.
 - The auditor keeps its position in memory and reads the whole event table again when it starts.
 ## More

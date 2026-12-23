@@ -11,6 +11,8 @@ import dev.doublebook.core.sale.CheckoutService;
 import dev.doublebook.core.sale.HoldService;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -77,6 +80,34 @@ class JudgeTest {
     }
   }
 
+  @Test
+  void auditorIsBlindWhileAnOpenTransactionHidesNewEvents() throws Exception {
+    try (PostgreSQLContainer postgres = postgres();
+        ConfigurableApplicationContext core = core(postgres, false)) {
+      Auditor auditor = auditor(postgres, Duration.ofMillis(200));
+      try (Connection open = core.getBean(DataSource.class).getConnection()) {
+        open.setAutoCommit(false);
+        try (Statement statement = open.createStatement()) {
+          statement.execute("SELECT pg_current_xact_id()");
+        }
+        raceForSeatOne(core);
+
+        auditor.runOnce();
+        Thread.sleep(300);
+        auditor.runOnce();
+
+        assertThat(auditor.status().eventsChecked()).isZero();
+        assertThat(auditor.status().blind()).isTrue();
+
+        open.commit();
+      }
+
+      assertThat(auditor.runOnce()).isEmpty();
+      assertThat(auditor.status().eventsChecked()).isPositive();
+      assertThat(auditor.status().blind()).isFalse();
+    }
+  }
+
   /** Every buyer tries to hold seat 1 at the same moment, then every winner checks out. */
   private static int raceForSeatOne(ConfigurableApplicationContext core) throws Exception {
     Catalog catalog = core.getBean(Catalog.class);
@@ -118,6 +149,10 @@ class JudgeTest {
   }
 
   private Auditor auditor(PostgreSQLContainer postgres) {
+    return auditor(postgres, Duration.ofSeconds(10));
+  }
+
+  private Auditor auditor(PostgreSQLContainer postgres, Duration gapGrace) {
     PGSimpleDataSource dataSource = new PGSimpleDataSource();
     dataSource.setUrl(postgres.getJdbcUrl());
     dataSource.setUser("auditor");
@@ -129,7 +164,7 @@ class JudgeTest {
         .locations("classpath:db/audit")
         .load()
         .migrate();
-    return new Auditor(JdbcClient.create(dataSource), drafts, Duration.ofSeconds(10));
+    return new Auditor(JdbcClient.create(dataSource), drafts, gapGrace);
   }
 
   private static ConfigurableApplicationContext core(PostgreSQLContainer postgres, boolean broken) {
