@@ -11,7 +11,8 @@ Reading `WHERE id > last_seen` loses rows. An id is assigned when a row is inser
 ## Decision
 
 - Every event row stores the id of the transaction that wrote it (`txid`, type `xid8`, default `pg_current_xact_id()`).
-- On each poll the auditor asks PostgreSQL for `pg_snapshot_xmin(pg_current_snapshot())`. Every transaction below that id has finished. The auditor reads events with `cursor <= txid < horizon` and then moves the cursor to the horizon.
+- On each poll the auditor asks PostgreSQL for `pg_snapshot_xmin(pg_current_snapshot())`. Every transaction below that id has finished. The auditor reads the events below it in the order of `txid` and `id`, 5,000 at a time, starting after the last one it has read.
+- That position lives in memory only. A restarted auditor reads the whole history again, so its verdict rests on what it has checked itself ([incident 0004](../incidents/0004-auditor-out-of-memory-on-restart.md)).
 - The order across transactions is not needed. Each event carries the new version of its seat, and the auditor applies a seat's events in version order.
 - If the next version of a seat does not arrive within 10 seconds, the auditor reports itself as blind. It does not report "0 violations" for events it could not order (invariant I12).
 

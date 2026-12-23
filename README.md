@@ -60,7 +60,8 @@ More in [architecture](docs/architecture.md).
 | `HoldReaperTest` | The cleanup job ends expired holds and frees only the seats they still own. |
 | `SeatWritersTest` | SQL that writes to the seat table lives in 4 classes: the catalog, which creates the rows, and the 3 that change them. |
 | `SeatModelTest`, `HistoryAuditTest` | The auditor's own model: each legal step, each kind of illegal step with the invariant it breaks, events that arrive out of order, and gaps. |
-| `EventFeedTest` | The auditor's reader on a real PostgreSQL: late commits are not skipped, a backlog behind an open transaction is measured, a failed read is repeated. |
+| `EventFeedTest` | The auditor's reader on a real PostgreSQL: late commits are not skipped, a backlog behind an open transaction is measured, a long history arrives in pages, a failed read is repeated. |
+| `AuditorChecksTest` | Sabotage by hand on the real schema. Each of the 7 state queries is triggered at least once, and no other check may fire. A violation survives a failed check and a restart, and is counted again only when it happens again. |
 | `JudgeTest` | The auditor catches the broken core, stays silent on the real one and calls itself blind while an open transaction hides new events. |
 | Attack kit | The same attacks from outside, over HTTP, judged by the auditor. |
 | `ScenariosTest`, `VerdictTest` | The kit's own logic against a stub server: a scenario fails when the core answers with errors or sells nothing, and there is no verdict from an auditor that has not seen everything. |
@@ -88,20 +89,23 @@ No run so far has broken an invariant in the real core. When one does, its repor
 | [0001](docs/incidents/0001-auditor-gap-timer.md) | The auditor could report a lost event too early. A false alarm that no run triggered. | unit test |
 | [0002](docs/incidents/0002-attack-kit-verdict.md) | The attack kit could print `held` while the core was failing. | review, then a test |
 | [0003](docs/incidents/0003-auditor-blind-behind-open-transaction.md) | The auditor could stop seeing new events and still report a clean, fresh check. | review, then a test |
+| [0004](docs/incidents/0004-auditor-out-of-memory-on-restart.md) | The auditor ran out of memory when it restarted on 300,000 events. | review, then a run in its container |
+| [0005](docs/incidents/0005-violations-the-auditor-could-miss.md) | The auditor could forget a violation, count 2 as 1, or miss a ticket issued to the wrong buyer. | review, then tests |
 
 ## Limitations
 
 - Everything runs on one machine. There is no public instance, no load test and no performance number yet.
 - Payment is a stub that succeeds at once. The payment flow and its invariants (I4, I5, I9) are stage 3.
-- I7 and I8 have no independent audit until requests are logged outside the core.
+- I7 has no independent audit until requests are logged outside the core. For I8 the auditor checks only that a ticket goes to the buyer who held the seat.
 - A buyer whose hold has expired cannot start a new hold for that event until the cleanup job has marked the old one, which it does every second. Other buyers are not affected and can take the seats from the deadline on.
 - One person can open many sessions and hold many seats until the holds expire. Limits per address will slow this down without preventing it.
 - Flyway 12.11 warns that PostgreSQL 19 is newer than the versions it was verified with. The migrations run, and the tests use the same version.
 
-An independent review on 2026-12-23 found no way to sell a seat twice. It did find gaps in the judge and in the attack kit. The ones in the kit are fixed and have tests. These are still open:
+An independent review on 2026-12-23 found no way to sell a seat twice. It did find gaps in the judge and in the attack kit, which are fixed and have tests (incidents 0002 to 0005). These smaller findings are still open:
 
-- The auditor counts a violation once per check and seat. A second, unrelated break of the same check on the same seat is not counted.
-- The auditor keeps its position in memory and reads the whole event table again when it starts.
+- A session token still passes when its last character is changed in a bit that base64 does not use. The change gives no extra rights, but I8 says that an altered token has no effect.
+- A session token from before the database was deleted gets a 500 answer. It should get a 401.
+- Anyone can create small events for attack runs, without a limit and without cleanup.
 
 ## More
 

@@ -33,7 +33,7 @@ flowchart LR
 
 ## How the auditor reads events without missing any
 
-Event ids are assigned before commit, so reading "ids greater than the last one seen" can skip a row that commits late. Each event row stores its transaction id. The auditor asks PostgreSQL for the oldest transaction still running and reads only events below that horizon, then moves its cursor to the horizon. Events of one seat are put back in order by seat version.
+Event ids are assigned before commit, so reading "ids greater than the last one seen" can skip a row that commits late. Each event row stores its transaction id. The auditor asks PostgreSQL for the oldest transaction still running and reads only events below that horizon, a page at a time, in the order of transaction id and event id. Events of one seat are put back in order by seat version.
 
 ## Ports on the host
 

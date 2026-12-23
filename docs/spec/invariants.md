@@ -206,7 +206,7 @@ Updated with every stage. Last update: 2026-12-23, stage 1 in progress.
 | I6 (a) | yes | seat model: a takeover is legal only after the deadline | not in the kit yet, covered by a test |
 | I6 (b) | the `T_max` bound; no extension exists yet | state query | not yet |
 | I7 | yes | not yet, it needs the wire log | `replay` |
-| I8 | yes | not yet, it needs the wire log | `steal-hold` |
+| I8 | yes | seat model: a ticket goes to the buyer who held the seat. The rest needs the wire log | `steal-hold` |
 | I12 | yes, against the event table | version gaps and reuse, events held back by an open transaction | not yet |
 
 I4, I5, I9, I10 and I11 belong to later stages and nothing here claims them.
