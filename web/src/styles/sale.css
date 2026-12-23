@@ -1,0 +1,454 @@
+.sale {
+  padding-top: clamp(1rem, 0.5rem + 1.5vw, 2rem);
+}
+
+.sale-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 3rem;
+}
+
+.sale-head h1 {
+  font-size: clamp(2.5rem, 1.6rem + 3.6vw, 4.5rem);
+}
+
+.legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1.25rem;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.legend li::before {
+  content: "";
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 0.22rem;
+  background: var(--free);
+}
+
+.legend li[data-state="held"]::before {
+  background: var(--held);
+}
+
+.legend li[data-state="sold"]::before {
+  background: var(--sold);
+  scale: 0.75;
+}
+
+.legend li[data-state="you"]::before {
+  background: radial-gradient(circle, var(--on-you) 17%, var(--you) 25%);
+}
+
+.hall {
+  position: relative;
+  margin-top: 1.5rem;
+  container-type: inline-size;
+}
+
+.map {
+  position: relative;
+  height: 53cqw;
+  max-height: calc(100svh - 11rem);
+  min-height: 12rem;
+  overflow: clip;
+}
+
+.map-seats {
+  position: absolute;
+  inset: 0;
+  cursor: zoom-in;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The map cuts everything outside it, so the ring has to be inside. */
+.map-seats:focus-visible {
+  outline-offset: -3px;
+}
+
+/* The ring is around the seat then. */
+.map-seats[data-pointing="true"]:focus-visible {
+  outline: none;
+}
+
+.map[data-open="true"] .map-seats {
+  cursor: pointer;
+  touch-action: none;
+}
+
+.map-seats canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.map-section {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 2.75rem;
+  min-height: 1.75rem;
+  padding: 0.1rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: clamp(0.8125rem, 0.6rem + 0.6vw, 1.0625rem);
+  white-space: nowrap;
+  cursor: zoom-in;
+}
+
+.map-section span {
+  font-weight: 800;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .map-section:hover {
+    background: var(--hall);
+  }
+}
+
+.map-back.quiet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-height: 2.75rem;
+  padding-inline: 1rem;
+  background: var(--ground);
+  animation: appear 240ms var(--out);
+}
+
+.map-tip {
+  position: absolute;
+  top: -2.6rem;
+  left: 0;
+  z-index: 2;
+  width: max-content;
+  pointer-events: none;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--ground);
+  font-size: 0.9375rem;
+  translate: -50% -0.6rem;
+}
+
+.stage {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  padding: 0.6rem 1.25rem 1.25rem;
+  border-radius: 14px;
+  background: var(--hall);
+}
+
+.stage:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.stage-name {
+  color: var(--muted);
+  text-align: center;
+}
+
+.stage .button {
+  width: 100%;
+}
+
+.notice {
+  font-weight: 600;
+}
+
+.notice:empty {
+  display: none;
+}
+
+.finder,
+.basket,
+.held {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.finder-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 0.75rem;
+}
+
+.finder label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.finder select {
+  min-height: 2.75rem;
+  padding-inline: 0.6rem;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  background: var(--ground);
+  color: var(--ink);
+  font-size: 1.0625rem;
+}
+
+.basket li {
+  display: grid;
+  grid-template-columns: 1fr auto 2.75rem;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+
+.basket li:last-child {
+  border-bottom: 0;
+}
+
+.drop {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition: transform 160ms var(--out);
+}
+
+.drop:active {
+  transform: scale(0.88);
+}
+
+.drop svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.countdown .big {
+  color: var(--ink);
+}
+
+.countdown-bar {
+  height: 6px;
+  margin-top: 0.4rem;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.countdown-bar div {
+  height: 100%;
+  background: var(--you);
+  transform-origin: left;
+  transition: transform 260ms linear;
+}
+
+.countdown[data-short="true"] .countdown-bar div {
+  background: var(--held);
+}
+
+.held-buttons {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 0.6rem;
+}
+
+.held-buttons .button {
+  padding-inline: 0.75rem;
+}
+
+.paid {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.paid ul {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.stub {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.35rem 1.1rem 0.5rem;
+  border-radius: 8px;
+  background: var(--you);
+  color: var(--on-you);
+  font-weight: 650;
+  animation: appear 320ms var(--out) backwards;
+}
+
+.stub:nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.stub:nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.stub:nth-child(4) {
+  animation-delay: 150ms;
+}
+
+.stub .big {
+  min-width: 1.6rem;
+  font-size: 2.25rem;
+}
+
+.hall[data-open="true"] .stage-name {
+  display: none;
+}
+
+.hall[data-open="true"] .stage {
+  padding-top: 1.25rem;
+}
+
+/* On a phone an open section takes the whole screen, with the panel at the thumb. */
+@media not ((min-width: 64rem) and (pointer: fine)) {
+  .stage {
+    max-width: 30rem;
+    margin: 0.75rem auto 0;
+  }
+
+  .hall[data-open="true"] {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    margin: 0;
+    background: var(--ground);
+  }
+
+  .hall[data-open="true"] .map {
+    height: 100%;
+    max-height: none;
+  }
+
+  .hall[data-open="true"] .map-back {
+    top: calc(0.75rem + env(safe-area-inset-top));
+    left: 0.75rem;
+  }
+
+  .hall[data-open="true"] .stage {
+    position: absolute;
+    inset: auto 0 0;
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+    border-radius: 18px 18px 0 0;
+    animation: rise 320ms var(--out);
+  }
+
+  /* One line for any number of seats: a growing panel would move the map under the finger. */
+  .hall[data-open="true"] .basket > :first-child {
+    display: flex;
+    align-items: center;
+    height: 2.75rem;
+  }
+
+  .hall[data-open="true"] .basket ul {
+    gap: 0.5rem;
+    margin-inline: -1.25rem;
+    padding-inline: 1.25rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .hall[data-open="true"] .basket ul:empty {
+    display: none;
+  }
+
+  .hall[data-open="true"] .basket li {
+    display: flex;
+    flex: none;
+    padding-left: 0.9rem;
+    border: 0;
+    border-radius: 8px;
+    background: var(--ground);
+  }
+
+  .hall[data-open="true"] .basket .price {
+    display: none;
+  }
+
+  html:has(.hall[data-open="true"]) {
+    overflow: hidden;
+  }
+}
+
+@keyframes rise {
+  from {
+    translate: 0 40%;
+  }
+}
+
+@media (min-width: 64rem) and (pointer: fine) {
+  .stage {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: var(--panel);
+    border-radius: 14px 14px 0 0;
+    translate: -50% 0;
+    transition: translate 480ms var(--in-out);
+  }
+
+  .hall[data-open="true"] .stage {
+    translate: calc(50cqw - 100%) 0;
+  }
+}
+
+.tickets {
+  margin-top: clamp(3rem, 2rem + 4vw, 5rem);
+}
+
+.tickets ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.ticket {
+  --notch: 11px;
+  width: 20rem;
+  max-width: 100%;
+  background: var(--you);
+  color: var(--on-you);
+  border-radius: 12px;
+  mask:
+    radial-gradient(circle var(--notch) at 0 6.75rem, transparent 98%, #000) left / 51% 100%
+    no-repeat,
+    radial-gradient(circle var(--notch) at 100% 6.75rem, transparent 98%, #000) right / 51% 100%
+    no-repeat;
+  animation: appear 360ms var(--out);
+}
+
+.ticket dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 6.75rem;
+  padding: 1rem 1.5rem 0;
+  border-bottom: 2px dashed color-mix(in srgb, var(--on-you) 45%, transparent);
+}
+
+.ticket dt {
+  font-size: 0.875rem;
+  line-height: 1.2;
+}
+
+.ticket p {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.5rem 1rem;
+}

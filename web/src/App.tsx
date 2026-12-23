@@ -2,8 +2,12 @@ import { useEffect } from "react";
 import { Link, usePath } from "./lib/router";
 import { useTheme } from "./lib/theme";
 import { RacePage } from "./race/RacePage";
+import { SalePage } from "./sale/SalePage";
 
-const PAGES = [{ path: "/", name: "Break it", title: "doublebook: try to sell one seat twice" }];
+const PAGES = [
+  { path: "/", name: "Break it", title: "doublebook: try to sell one seat twice" },
+  { path: "/sale", name: "Buy a seat", title: "doublebook: buy a seat" },
+];
 
 export function App() {
   const path = usePath();
@@ -42,11 +46,13 @@ export function App() {
       </header>
       <main id="content">
         {path === "/" && <RacePage />}
+        {path === "/sale" && <SalePage />}
         {!page && (
           <section className="wrap race">
             <h1>There is nothing here</h1>
             <p className="lead">
-              <Link href="/">Go to the race for one seat</Link>.
+              <Link href="/">Go to the race for one seat</Link> or{" "}
+              <Link href="/sale">look at the hall</Link>.
             </p>
           </section>
         )}

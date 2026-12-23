@@ -4,6 +4,7 @@ import { App } from "./App";
 import "./styles/base.css";
 import "./styles/app.css";
 import "./styles/race.css";
+import "./styles/sale.css";
 
 const root = document.getElementById("root");
 if (root) {

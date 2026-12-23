@@ -1,6 +1,45 @@
 import type { Shot } from "../race/model";
+import type { Section } from "../sale/hall";
 
 const BASE = "/api/v1";
+const SESSION = "doublebook.session";
+
+export interface Session {
+  buyerId: string;
+  pseudonym: string;
+  token: string;
+  expiresAt: string;
+}
+
+export interface Sale {
+  id: number;
+  name: string;
+  holdTtlSeconds: number;
+  seats: number;
+  closesAt: string;
+}
+
+export interface Hold {
+  holdId: string;
+  eventId: number;
+  seats: number[];
+  status: string;
+  expiresAt: string;
+  serverTime: string;
+}
+
+export interface Ticket {
+  ticketId: string;
+  eventId: number;
+  seatNo: number;
+  status: string;
+}
+
+export interface Purchase {
+  purchaseId: string;
+  amountCents: number;
+  tickets: Ticket[];
+}
 
 export interface AuditStatus {
   secondsSinceLastCheck: number;
@@ -87,8 +126,63 @@ async function get<T>(path: string, options?: Options): Promise<T> {
   return (await send("GET", path, options)).json();
 }
 
+/** A lost answer is asked for again with the same key, so it can never buy twice. */
+async function write<T>(path: string, options: Options): Promise<T> {
+  const key = options.key ?? crypto.randomUUID();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await (await send("POST", path, { ...options, key })).json();
+    } catch (e) {
+      const unanswered = e instanceof ApiError && (e.status === 0 || e.status === 502);
+      if (!unanswered || attempt === 4) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+    }
+  }
+}
+
+/** A session is created with the first purchase, not for everybody who only looks. */
+export const knownVisitor = () => localStorage.getItem(SESSION) !== null;
+
+export async function session(): Promise<Session> {
+  const stored = localStorage.getItem(SESSION);
+  if (stored) {
+    const known: Session = JSON.parse(stored);
+    if (Date.parse(known.expiresAt) - Date.now() > 60_000) return known;
+  }
+  const created: Session = await (await send("POST", "/sessions")).json();
+  localStorage.setItem(SESSION, JSON.stringify(created));
+  return created;
+}
+
+/** Old visitors are deleted every day, so a token can stop working before it expires. */
+async function asVisitor<T>(call: (token: string) => Promise<T>): Promise<T> {
+  try {
+    return await call((await session()).token);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 401)) throw e;
+    localStorage.removeItem(SESSION);
+    return call((await session()).token);
+  }
+}
+
+export const sales = () => get<Sale[]>("/events");
+export const layout = (sale: number) => get<Section[]>(`/events/${sale}/layout`);
 export const auditStatus = (signal?: AbortSignal) => get<AuditStatus>("/audit/status", { signal });
 export const botReport = (signal?: AbortSignal) => get<BotReport>("/attacks", { signal });
+
+export const holdSeats = (sale: number, seats: number[]) =>
+  asVisitor((token) => write<Hold>(`/events/${sale}/holds`, { token, body: { seats } }));
+
+export const checkout = (hold: string) =>
+  asVisitor((token) => write<Purchase>(`/holds/${hold}/checkout`, { token }));
+
+export const release = (hold: string) =>
+  asVisitor((token) => send("DELETE", `/holds/${hold}`, { token }));
+
+export const currentHold = (hold: string) =>
+  asVisitor((token) => get<Hold>(`/holds/${hold}`, { token }));
+
+export const tickets = () => asVisitor((token) => get<Ticket[]>("/tickets", { token }));
 
 export const lastRace = async (signal: AbortSignal): Promise<RaceStep[]> => {
   const text = await (await send("GET", "/attacks/last-race", { signal })).text();
