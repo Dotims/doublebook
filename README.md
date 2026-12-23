@@ -2,12 +2,96 @@
 
 A concert ticket sale engine that anyone may try to break: buy a taken seat, or the same seat twice. An independent auditor checks the written invariants while the sale runs, and every successful break becomes a public report with a fix and a regression test.
 
-Status: under construction. Stage 1 of the [plan](docs/plan.md) is in progress. There are no measured results yet, so this file makes no performance claims.
+Status: under construction. Stage 1 of the [plan](docs/plan.md) runs end to end on one machine: the sale core, the auditor, a command-line attack kit, and a deliberately broken core that the auditor has to catch. There is no public instance yet, and this file makes no performance claims.
 
-- [Invariants](docs/spec/invariants.md): what the system promises and how each promise is enforced, audited and attacked.
-- [Architecture](docs/architecture.md)
-- [Prior art](docs/prior-art.md)
-- [Decisions](docs/decisions/)
+## Try it yourself
+
+You need Docker with Compose, Java 25, `make` and `openssl`.
+
+```sh
+make up       # PostgreSQL 19, the core and the auditor in containers
+make attack   # 4 attack scenarios, then the auditor's verdict
+make judge    # the same race against a broken core, which the auditor has to catch
+```
+
+`make attack` printed this on 2026-12-23 ([report](docs/reports/2026-12-23-attack-kit.md)):
+
+```
+race-one-seat  held    1 holds granted of 200, 1 purchases of 3, losers: {409 SEATS_TAKEN=199}
+replay         held    50 copies: 1 distinct holds, 1 distinct purchases, 1 tickets, reused key: 422
+steal-hold     held    foreign and damaged tokens answered [404, 404, 401, 401, 401, 401], owner bought: true, thief tickets: 0
+sweep          held    200 buyers, 40 seats: 40 purchases, 40 tickets on 40 distinct seats
+auditor        0 new violations after 1353 attempts (events checked: 86, last check 0.2 s ago, blind: false)
+```
+
+Each line is one scenario and what the API let through. The last line is the auditor's verdict. The kit waits until the auditor has completed 2 more checks, so at least 1 of them started after the last attack request. `make down` stops the stack and deletes its data.
+
+The kit attacks `localhost` only. It refuses any other host unless you set `DOUBLEBOOK_I_OWN_THE_TARGET=yes`.
+
+## What is promised
+
+[docs/spec/invariants.md](docs/spec/invariants.md) is the contract. It lists 12 invariants and says, for each one, how it classically breaks, what enforces it, what audits it and which attack goes after it. The last table in that file shows what is in place today.
+
+Right now I1 (a seat has at most 1 valid ticket), I2 (a seat has at most 1 live hold) and I3 (an event never sells more tickets than it has seats) are enforced, audited and attacked. I6 (holds end) is enforced and audited, apart from the payment extension, which does not exist yet. I7 and I8 (a repeated request has one effect, only the owner can act) are enforced and tested. Their independent audit needs a request log outside the core, which stage 2 adds. Everything about payments belongs to stage 3.
+
+## How it works
+
+```mermaid
+flowchart LR
+  kit[attack kit] -->|HTTP| core
+  core -->|guarded UPDATE and event row, one statement| pg[(PostgreSQL 19)]
+  auditor -->|read-only role: state queries, event feed| pg
+  auditor -->|violations and frozen evidence| audit[(schema audit)]
+  kit -->|verdict| auditor
+```
+
+- The core changes a seat only through a guarded `UPDATE` on the seat row and writes a domain event in the same statement. Seat rows are locked in seat order, every deadline comes from the database clock, and selling a seat never reads the clock.
+- The auditor is a separate process with its own database role. It shares no code with the core, and the build fails if it ever depends on it. Every second it runs 7 state queries and replays new seat events through its own model of a seat. On a violation it copies the evidence and writes an incident draft.
+- The `lab` module holds a naive check-then-act version of the sale path and ships in no image. `JudgeTest` runs the same race against both versions. The auditor has to find nothing in the real core and a double sale in the broken one.
+
+More in [architecture](docs/architecture.md).
+
+## How it is tested
+
+| Test | What it shows |
+| --- | --- |
+| `SalePathTest` | On a real PostgreSQL 19, 64 buyers race for 1 seat and end with 1 hold and 1 ticket. Overlapping holds of several seats are all or nothing. Replays, foreign buyers and expired holds behave as the spec says. |
+| `ApiContractTest` | The public contract over HTTP: status codes, error codes, the replay header, 401 for a damaged token. |
+| `HoldReaperTest` | The cleanup job ends expired holds and frees only the seats they still own. |
+| `SeatWritersTest` | SQL that writes to the seat table lives in 4 classes: the catalog, which creates the rows, and the 3 that change them. |
+| `JudgeTest` | The auditor catches the broken core and stays silent on the real one. |
+| Attack kit | The same attacks from outside, over HTTP, judged by the auditor. |
+
+Not done yet: property tests with random interleavings, a checker for the histories clients observe, and fault injection.
+
+## Decisions
+
+| # | Decision |
+| --- | --- |
+| [0001](docs/decisions/0001-stack-and-versions.md) | Stack and versions |
+| [0002](docs/decisions/0002-service-boundaries.md) | Service boundaries |
+| [0003](docs/decisions/0003-database-clock-and-clock-free-safety.md) | One clock, and safety that does not need it |
+| [0004](docs/decisions/0004-lock-order.md) | Lock order on the sale path |
+| [0005](docs/decisions/0005-session-tokens.md) | Session tokens without a security framework |
+| [0006](docs/decisions/0006-idempotency.md) | Idempotency keys stored with the effect |
+| [0007](docs/decisions/0007-auditor-event-feed.md) | How the auditor reads events without losing any |
+
+## Incidents
+
+None yet: no run so far has broken an invariant in the real core. When one does, its report goes to `docs/incidents/` with the cause, the fix and a regression test.
+
+## Limitations
+
+- Everything runs on one machine. There is no public instance, no load test and no performance number yet.
+- Payment is a stub that succeeds at once. The payment flow and its invariants (I4, I5, I9) are stage 3.
+- I7 and I8 have no independent audit until requests are logged outside the core.
+- A buyer whose hold has expired cannot start a new hold for that event until the cleanup job has marked the old one, which it does every second. Other buyers are not affected and can take the seats from the deadline on.
+- One person can open many sessions and hold many seats until the holds expire. Limits per address will slow this down without preventing it.
+- Flyway 12.11 warns that PostgreSQL 19 is newer than the versions it was verified with. The migrations run, and the tests use the same version.
+
+## More
+
+[Plan](docs/plan.md), [prior art](docs/prior-art.md), [security policy](SECURITY.md), [contributing](CONTRIBUTING.md).
 
 ## License
 

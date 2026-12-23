@@ -49,7 +49,7 @@ At every instant each seat has at most 1 valid ticket.
 At every instant each seat has at most 1 live hold, and a ticket is only ever issued to the hold that owns the seat at that moment.
 
 - How it classically breaks: an expired hold is given to a second buyer while the first buyer's payment is still on its way, and both end up with the seat.
-- Enforced by: claiming is a conditional `UPDATE` guarded by "free, or held with a deadline in the past". Taking over an expired hold ends that hold in the same transaction.
+- Enforced by: claiming is a conditional `UPDATE` guarded by "free, or held with a deadline in the past". Taking over an expired hold moves the seat to the new hold in that one statement. The old hold's own row is marked expired by the cleanup job, because touching it here would break the lock order (see [decision 0004](../decisions/0004-lock-order.md)).
 - Audited by: state query for seats referenced by 2 live holds, seat model (a `SeatHeld` on a seat whose current hold has not ended), wire log.
 - Attacked by: `race-one-seat`, `expired-hold-race`, `multi-seat-overlap`.
 - Since: stage 1.
@@ -93,7 +93,7 @@ Every payment the provider captured ends in exactly one of two outcomes within `
 - Enforced by: the deadline is written by the database from database time, the extension is guarded by a flag in the same `UPDATE`, and claims treat a past deadline as free without waiting for a cleanup job.
 - Audited by: seat model (hold lifetime, number of extensions, takeover only after the deadline), state query for deadlines beyond `T_max`.
 - Attacked by: `extend-forever`, `rehold-loop`, `clock-skew`.
-- Since: stage 1 for (a) and (b), stage 3 for (c).
+- Since: stage 1 for (a) and for the `T_max` bound in (b). The single extension arrives with payments in stage 3, together with (c).
 
 ### I7. Idempotency
 
@@ -193,6 +193,23 @@ void(k)           Sold(k, _)                 -> Free
 | Event stream | Domain events written in the same transaction as the change. | Violations in the order of things, even if the end state looks fine. |
 | Wire log | Requests and answers recorded at the edge, outside the core. | Answers that the database does not back up. |
 | Provider ledger | The payment simulator's own records, fetched from it directly. | Money that the core lost track of. |
+
+## What is in place today
+
+Updated with every stage. Last update: 2026-12-23, stage 1 in progress.
+
+| Invariant | Enforced | Audited by | Attacked by |
+| --- | --- | --- | --- |
+| I1 | yes | state queries, seat model, index check | `race-one-seat`, `sweep` |
+| I2 | yes | state queries, seat model | `race-one-seat` |
+| I3 | yes | count per event | `sweep` |
+| I6 (a) | yes | seat model: a takeover is legal only after the deadline | not in the kit yet, covered by a test |
+| I6 (b) | the `T_max` bound; no extension exists yet | state query | not yet |
+| I7 | yes | not yet, it needs the wire log | `replay` |
+| I8 | yes | not yet, it needs the wire log | `steal-hold` |
+| I12 | yes, against the event table | version gaps and reuse | not yet |
+
+I4, I5, I9, I10 and I11 belong to later stages and nothing here claims them.
 
 ## Out of scope
 
