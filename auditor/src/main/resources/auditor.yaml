@@ -22,6 +22,8 @@ management:
       exposure:
         include: health
 auditor:
+  # Where the edges write their log. Empty: only the database is checked.
+  bootstrap-servers: ""
   interval: 1s
   gap-grace: 10s
   drafts-dir: var/incident-drafts

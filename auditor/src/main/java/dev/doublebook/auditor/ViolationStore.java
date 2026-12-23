@@ -147,7 +147,11 @@ public final class ViolationStore {
                      'events', (SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY d.id), '[]')
                                   FROM (SELECT * FROM domain_event
                                          WHERE event_id = :e AND seat_no = :n
-                                         ORDER BY id DESC LIMIT 50) d))::text
+                                         ORDER BY id DESC LIMIT 50) d),
+                     'answers', (SELECT coalesce(jsonb_agg(to_jsonb(a) - 'key' ORDER BY a.id), '[]')
+                                   FROM (SELECT * FROM audit.wire_answer
+                                          WHERE event_id = :e AND :n = ANY (seats)
+                                          ORDER BY id DESC LIMIT 50) a))::text
             """)
         .param("e", finding.eventId())
         .param("n", finding.seatNo())

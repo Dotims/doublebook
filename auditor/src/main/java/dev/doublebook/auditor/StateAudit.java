@@ -2,10 +2,11 @@ package dev.doublebook.auditor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** Invariants as queries on the core's tables. Each query returns the rows that violate it. */
+/** Invariants as queries. Each query returns the rows that violate it. */
 final class StateAudit {
 
   record Check(String id, String invariant, String message, String sql) {}
@@ -105,9 +106,11 @@ final class StateAudit {
               """));
 
   private final JdbcClient jdbc;
+  private final List<Check> checks;
 
-  StateAudit(JdbcClient jdbc) {
+  StateAudit(JdbcClient jdbc, List<Check> checks) {
     this.jdbc = jdbc;
+    this.checks = checks;
   }
 
   /** The events that have not been deleted. */
@@ -116,11 +119,12 @@ final class StateAudit {
   }
 
   /** Every violation that exists right now, at most 100 per check. */
-  List<Finding> run() {
+  List<Finding> run(Map<String, Object> parameters) {
     List<Finding> findings = new ArrayList<>();
-    for (Check check : CHECKS) {
+    for (Check check : checks) {
       // A stable order, or a long list would seem to end and start again with every run.
       jdbc.sql("SELECT * FROM (" + check.sql() + ") AS v ORDER BY event_id, seat_no LIMIT 100")
+          .params(parameters)
           .query((rs, n) ->
               Finding.condition(
                   check.invariant(),

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.doublebook.auditor.Auditor;
 import dev.doublebook.auditor.Finding;
-import dev.doublebook.core.CoreApplication;
 import dev.doublebook.core.api.ApiException;
 import dev.doublebook.core.catalog.Catalog;
 import dev.doublebook.core.sale.CheckoutService;
@@ -25,7 +24,6 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -39,7 +37,7 @@ class JudgeTest {
   @Test
   void realCoreSurvivesTheRaceAndTheAuditorFindsNothing() throws Exception {
     RealDatabase database = new RealDatabase();
-    try (ConfigurableApplicationContext core = core(database, false)) {
+    try (ConfigurableApplicationContext core = database.startCore(false)) {
       int tickets = raceForSeatOne(core);
 
       List<Finding> findings = database.auditor(drafts, Duration.ofSeconds(10)).runOnce();
@@ -52,7 +50,7 @@ class JudgeTest {
   @Test
   void brokenCoreSellsTheSeatTwiceAndTheAuditorCatchesIt() throws Exception {
     RealDatabase database = new RealDatabase();
-    try (ConfigurableApplicationContext core = core(database, true)) {
+    try (ConfigurableApplicationContext core = database.startCore(true)) {
       int tickets = raceForSeatOne(core);
 
       Auditor auditor = database.auditor(drafts, Duration.ofSeconds(10));
@@ -77,7 +75,7 @@ class JudgeTest {
   @Test
   void auditorIsBlindWhileAnOpenTransactionHidesNewEvents() throws Exception {
     RealDatabase database = new RealDatabase();
-    try (ConfigurableApplicationContext core = core(database, false)) {
+    try (ConfigurableApplicationContext core = database.startCore(false)) {
       Auditor auditor = database.auditor(drafts, Duration.ofMillis(200));
       try (Connection open = core.getBean(DataSource.class).getConnection()) {
         open.setAutoCommit(false);
@@ -140,17 +138,6 @@ class JudgeTest {
         .param("e", event)
         .query(Integer.class)
         .single();
-  }
-
-  private static ConfigurableApplicationContext core(RealDatabase database, boolean broken) {
-    return new SpringApplicationBuilder(CoreApplication.class)
-        .run(
-            "--spring.datasource.url=" + database.url,
-            "--spring.datasource.password=" + RealDatabase.CORE_PASSWORD,
-            "--doublebook.token-secret=" + RealDatabase.random(),
-            "--server.port=0",
-            "--doublebook.reaper-interval=1h",
-            "--doublebook.sabotage=" + broken);
   }
 
   private static String key() {

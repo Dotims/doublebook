@@ -2,11 +2,11 @@ package dev.doublebook.auditor;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -26,10 +26,11 @@ public class AuditorApplication {
 
   @Bean
   Auditor auditor(
-      JdbcClient jdbc,
+      DataSource database,
+      @Value("${auditor.bootstrap-servers}") String wireLogServers,
       @Value("${auditor.drafts-dir}") Path draftsDir,
       @Value("${auditor.gap-grace}") Duration gapGrace) {
-    return new Auditor(jdbc, draftsDir, gapGrace);
+    return new Auditor(database, wireLogServers, draftsDir, gapGrace);
   }
 
   @Component

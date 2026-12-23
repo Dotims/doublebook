@@ -8,6 +8,8 @@ dependencies {
   testImplementation("org.springframework.boot:spring-boot-starter-test")
   testImplementation("org.springframework.boot:spring-boot-starter-flyway")
   testImplementation("org.testcontainers:testcontainers-postgresql")
+  testImplementation("org.testcontainers:testcontainers-kafka")
+  testImplementation("org.apache.kafka:kafka-clients")
   testRuntimeOnly("org.flywaydb:flyway-database-postgresql")
   testImplementation("org.postgresql:postgresql")
 }
