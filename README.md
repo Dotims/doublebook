@@ -59,6 +59,7 @@ More in [architecture](docs/architecture.md).
 | `ApiContractTest` | The public contract over HTTP: status codes, error codes, the replay header, 401 for a damaged token. |
 | `HoldReaperTest` | The cleanup job ends expired holds and frees only the seats they still own. |
 | `SeatWritersTest` | SQL that writes to the seat table lives in 4 classes: the catalog, which creates the rows, and the 3 that change them. |
+| `SeatModelTest`, `HistoryAuditTest` | The auditor's own model: each legal step, each kind of illegal step with the invariant it breaks, events that arrive out of order, and gaps. |
 | `JudgeTest` | The auditor catches the broken core and stays silent on the real one. |
 | Attack kit | The same attacks from outside, over HTTP, judged by the auditor. |
 
@@ -78,7 +79,11 @@ Not done yet: property tests with random interleavings, a checker for the histor
 
 ## Incidents
 
-None yet: no run so far has broken an invariant in the real core. When one does, its report goes to `docs/incidents/` with the cause, the fix and a regression test.
+No run so far has broken an invariant in the real core. When one does, its report goes to `docs/incidents/` with the cause, the fix and a regression test.
+
+| # | What | Found by |
+| --- | --- | --- |
+| [0001](docs/incidents/0001-auditor-gap-timer.md) | The auditor could report a lost event too early. A false alarm that no run triggered. | unit test |
 
 ## Limitations
 

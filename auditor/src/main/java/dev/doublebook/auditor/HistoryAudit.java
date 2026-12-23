@@ -82,6 +82,8 @@ final class HistoryAudit {
       SeatEvent next = track.waiting.pollFirstEntry().getValue();
       track.model.apply(next).ifPresent(findings::add);
       track.nextVersion++;
+      // A later gap on this seat is a different gap and gets its own grace period.
+      track.gapSince = null;
       applied++;
     }
   }
