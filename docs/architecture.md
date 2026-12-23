@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `core` | The PostgreSQL schema: seats, holds, purchases, tickets, events. | Strong consistency. It is the only writer of sale state. |
 | `auditor` | Its own `audit` schema with findings and frozen evidence. | It judges the core, so it shares no code with it and reads its tables through a read-only database role. Its failure must never stop a sale. |
-| `payment-sim` (stage 3) | The provider ledger. | A payment provider is external by nature, and this one misbehaves on purpose. |
+| `payment-sim` | The provider's ledger, an append-only file. | A payment provider is another company. This one misbehaves on request, and its ledger is what the auditor believes about money. |
 | `edge` | Nothing durable. The waiting room of stage 4 will keep its state in Redis. | The only public entry point: the page, limits, kill switch, wire log, live seat map, later the waiting room. It holds many open connections, where the core is transaction heavy. |
 | `attacker` | Nothing. | A client. It runs the attack scenarios once from the command line, or as a service: the bot, the races that visitors ask for, and a few simulated buyers. |
 
@@ -24,10 +24,13 @@ flowchart LR
   edge -->|races on request| attacker
   edge -->|audit status| auditor
   core -->|one transaction: state + event row| pg[(PostgreSQL 19)]
+  core -->|orders, questions, refunds| provider[payment-sim]
+  provider -->|signed notices, through the public address| edge
   core -->|relay: committed rows, in order| seat[topic seat-events]
   seat --> edge
   edge -->|every write with its answer| wire[topic wire-log]
   wire -->|what visitors were told| auditor
+  provider -->|its own ledger| auditor
   auditor -->|read-only SQL: state checks, event feed| pg
   auditor -->|findings, frozen evidence| audit[(schema audit)]
 ```
@@ -40,6 +43,13 @@ flowchart LR
 - A request for a seat that is already taken is refused by 1 read, before its transaction starts. That read can only refuse. It never grants a seat ([decision 0008](decisions/0008-claim-strategy.md)).
 - A state change and its event row commit in one transaction. Each event carries the seat's new version, so a reader can detect a missing event.
 - No transaction stays open across a network call.
+
+## How a purchase gets paid
+
+1. The checkout writes the purchase as PENDING, extends the hold once and commits.
+2. A driver inside the core takes the payment, commits, and calls the provider. If the answer is lost or the process dies, the payment becomes due again after a few seconds, and a repeated call moves no money twice.
+3. The answer is written in one transaction that also decides. The full price for seats that still belong to the hold becomes tickets. Everything else goes back to the buyer.
+4. The provider also sends notices, some of them late, repeated or in the wrong order. A notice only makes the driver ask again ([decision 0013](decisions/0013-payments.md)).
 
 ## How a change reaches the seat map
 
@@ -64,6 +74,10 @@ Event ids are assigned before commit, so reading "ids greater than the last one 
 
 The edge writes every attempt with its answer to the topic `wire-log`, under a number that grows by 1, and once a second it writes how many there are. The auditor stores the answers that promised something and compares all of them with the core's tables on every run. From the numbers it knows how much it has not seen, and it says so in public. The position in the topic is stored in the same transaction as the answers ([decision 0012](decisions/0012-answers-compared-with-the-database.md)).
 
+## How the auditor knows about money
+
+It asks the provider for its ledger, with a key of its own, and compares every purchase and every ticket with it. The core's own records about payments are not used. Ledger and database cannot be read at one instant, so a difference counts only if it is still there after the ledger has been read again to its end ([decision 0014](decisions/0014-tickets-compared-with-money.md)).
+
 ## Ports on the host
 
 | Port | Use |
@@ -73,4 +87,4 @@ The edge writes every attempt with its answer to the topic `wire-log`, under a n
 | 18432 | PostgreSQL |
 | 18000 | web dev server (`npm run dev` in `web/`) |
 
-Every port is bound to 127.0.0.1. In a public deployment only 18080 would be reachable from outside. The core, the auditor, the broker and the attack service have no port on the host. A request that went around the edge would be missing from the evidence, and the auditor would report its session as one that nobody was given.
+Every port is bound to 127.0.0.1. In a public deployment only 18080 would be reachable from outside. The core, the auditor, the payment provider, the broker and the attack service have no port on the host. A request that went around the edge would be missing from the evidence, and the auditor would report its session as one that nobody was given.

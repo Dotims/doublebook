@@ -9,7 +9,7 @@ Until now the auditor looked only at the database. It notices a seat with 2 tick
 ## Decision
 
 1. The auditor reads the topic `wire-log` and stores every answer that promises something: a hold, the tickets of a purchase, a release. Refusals are only counted. The same answer to the same request is stored once, so 2 rows for one key mean 2 different results. Of a session it stores the hash of the token, the buyer and the expiry.
-2. 9 SQL checks join the stored answers with the core's tables. They run every second over everything that is stored, old answers included. A ticket that disappears an hour after the answer, because a standby without the last commits took over, is found as well. An answer is deleted together with its event.
+2. 10 SQL checks join the stored answers with the core's tables. They run every second over everything that is stored, old answers included. A ticket that disappears an hour after the answer, because a standby without the last commits took over, is found as well. An answer is deleted together with its event.
 3. The auditor knows what it has not seen. The edge numbers its attempts from 1, and once a second it writes how many there are. A gap gets 10 seconds to close, because lines from 6 partitions arrive out of order. After that the missing attempts are counted in public. If the auditor has not read everything up to 10 seconds ago, it calls itself blind. An edge that writes nothing for 60 seconds, without having closed its log, is counted as lost.
 4. Answers, counts and the position in the topic are written in 1 transaction, and every number of an edge counts once. After a crash of the auditor nothing is skipped or counted twice. If the broker loses the end of its log, the auditor reads what is left from the beginning.
 5. A doubt is never an accusation. The next section lists the doubts.
@@ -24,6 +24,7 @@ Until now the auditor looked only at the database. It notices a seat with 2 tick
 | `session-expired` | I8 | a token worked after its expiry |
 | `hold-not-in-database` | I11 | the hold does not exist, or not for these seats |
 | `ticket-not-in-database` | I11 | the ticket does not exist, or not for this seat and purchase |
+| `purchase-not-in-database` | I11 | the purchase does not exist, or not for this hold |
 | `release-not-in-database` | I11 | the hold was not released |
 
 ## When the auditor stays silent
