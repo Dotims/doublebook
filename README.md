@@ -21,10 +21,10 @@ race-one-seat  held    1 holds granted of 200, 1 purchases of 3, losers: {409 SE
 replay         held    50 copies: 1 distinct holds, 1 distinct purchases, 1 tickets, reused key: 422
 steal-hold     held    foreign and damaged tokens answered [404, 404, 401, 401, 401, 401], owner bought: true, thief tickets: 0
 sweep          held    200 buyers, 40 seats: 40 purchases, 40 tickets on 40 distinct seats
-auditor        0 new violations after 1353 attempts (events checked: 86, last check 0.2 s ago, blind: false)
+auditor        0 new violations after 1350 attempts (events checked: 86, last check 0.2 s ago)
 ```
 
-Each line is one scenario and what the API let through. The last line is the auditor's verdict. The kit waits until the auditor has completed 2 more checks, so at least 1 of them started after the last attack request. `make down` stops the stack and deletes its data.
+Each line is one scenario and what the API let through. The last line is the auditor's verdict. The kit waits until the auditor has completed 2 more checks, so at least 1 of them started after the last attack request, and until it has read every event of the attack. If that takes longer than 30 seconds, or if the auditor is blind or was restarted, the kit prints `no verdict` with the reason and exits with status 3. `make down` stops the stack and deletes its data.
 
 The kit attacks `localhost` only. It refuses any other host unless you set `DOUBLEBOOK_I_OWN_THE_TARGET=yes`. A scenario counts as broken when any of its requests gets a 5xx answer or no answer at all.
 
@@ -60,9 +60,10 @@ More in [architecture](docs/architecture.md).
 | `HoldReaperTest` | The cleanup job ends expired holds and frees only the seats they still own. |
 | `SeatWritersTest` | SQL that writes to the seat table lives in 4 classes: the catalog, which creates the rows, and the 3 that change them. |
 | `SeatModelTest`, `HistoryAuditTest` | The auditor's own model: each legal step, each kind of illegal step with the invariant it breaks, events that arrive out of order, and gaps. |
-| `JudgeTest` | The auditor catches the broken core and stays silent on the real one. |
+| `EventFeedTest` | The auditor's reader on a real PostgreSQL: late commits are not skipped, a backlog behind an open transaction is measured, a failed read is repeated. |
+| `JudgeTest` | The auditor catches the broken core, stays silent on the real one and calls itself blind while an open transaction hides new events. |
 | Attack kit | The same attacks from outside, over HTTP, judged by the auditor. |
-| `ScenariosTest` | The kit's own verdict against a stub server: a scenario fails when the core answers with errors or sells nothing. |
+| `ScenariosTest`, `VerdictTest` | The kit's own logic against a stub server: a scenario fails when the core answers with errors or sells nothing, and there is no verdict from an auditor that has not seen everything. |
 
 Not done yet: property tests with random interleavings, a checker for the histories clients observe, and fault injection.
 
@@ -86,6 +87,7 @@ No run so far has broken an invariant in the real core. When one does, its repor
 | --- | --- | --- |
 | [0001](docs/incidents/0001-auditor-gap-timer.md) | The auditor could report a lost event too early. A false alarm that no run triggered. | unit test |
 | [0002](docs/incidents/0002-attack-kit-verdict.md) | The attack kit could print `held` while the core was failing. | review, then a test |
+| [0003](docs/incidents/0003-auditor-blind-behind-open-transaction.md) | The auditor could stop seeing new events and still report a clean, fresh check. | review, then a test |
 
 ## Limitations
 
@@ -97,8 +99,10 @@ No run so far has broken an invariant in the real core. When one does, its repor
 - Flyway 12.11 warns that PostgreSQL 19 is newer than the versions it was verified with. The migrations run, and the tests use the same version.
 
 An independent review on 2026-12-23 found no way to sell a seat twice. It did find gaps in the judge and in the attack kit. The ones in the kit are fixed and have tests. These are still open:
+
 - The auditor counts a violation once per check and seat. A second, unrelated break of the same check on the same seat is not counted.
 - The auditor keeps its position in memory and reads the whole event table again when it starts.
+
 ## More
 
 [Plan](docs/plan.md), [prior art](docs/prior-art.md), [security policy](SECURITY.md), [contributing](CONTRIBUTING.md).
