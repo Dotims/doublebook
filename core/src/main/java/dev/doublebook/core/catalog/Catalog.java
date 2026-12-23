@@ -21,7 +21,11 @@ public class Catalog {
       int seats,
       OffsetDateTime closesAt) {}
 
-  public record SeatInfo(int no, String section, int row, int col, int priceCents, String status) {}
+  public record SeatInfo(
+      int no, String section, int row, int col, int priceCents, String status, long version) {}
+
+  /** Its seats are numbered row by row, starting with firstSeat. */
+  public record Section(String name, int firstSeat, int rows, int cols, int priceCents) {}
 
   /** Sections of rows by cols. Only the last row may be short. */
   public record Layout(int sections, int rows, int cols, int seats) {
@@ -136,13 +140,29 @@ public class Catalog {
             """
             SELECT seat_no AS no, section, row_no AS row, col_no AS col, price_cents,
                    CASE WHEN status = 'HELD' AND held_until <= db_now() THEN 'FREE' ELSE status END
-                     AS status
+                     AS status, version
               FROM seat
              WHERE event_id = :eventId
              ORDER BY seat_no
             """)
         .param("eventId", eventId)
         .query(SeatInfo.class)
+        .list();
+  }
+
+  /** The part of the seat map that never changes. */
+  public List<Section> layout(long eventId) {
+    return jdbc.sql(
+            """
+            SELECT section AS name, min(seat_no) AS first_seat, max(row_no) AS rows,
+                   max(col_no) AS cols, min(price_cents) AS price_cents
+              FROM seat
+             WHERE event_id = :eventId
+             GROUP BY section
+             ORDER BY min(seat_no)
+            """)
+        .param("eventId", eventId)
+        .query(Section.class)
         .list();
   }
 

@@ -5,8 +5,11 @@ import dev.doublebook.core.api.ApiException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.time.Duration;
 import java.util.List;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,6 +47,14 @@ class CatalogController {
   List<Catalog.SeatInfo> seats(@PathVariable long eventId) {
     event(eventId);
     return catalog.seats(eventId);
+  }
+
+  @GetMapping("/events/{eventId}/layout")
+  ResponseEntity<List<Catalog.Section>> layout(@PathVariable long eventId) {
+    event(eventId);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePublic().immutable())
+        .body(catalog.layout(eventId));
   }
 
   record ArenaRequest(@Min(1) @Max(400) int seats, @Min(1) @Max(600) int holdTtlSeconds) {}

@@ -1,6 +1,7 @@
 package dev.doublebook.core.sale;
 
 import dev.doublebook.core.api.ApiException;
+import dev.doublebook.core.api.Phases;
 import dev.doublebook.core.sale.SaleViews.HoldView;
 import dev.doublebook.core.sale.SaleViews.Outcome;
 import java.util.ArrayList;
@@ -53,6 +54,7 @@ public class HoldService {
             .look(eventId, seats, buyerId, key)
             .orElseThrow(
                 () -> new ApiException(HttpStatus.NOT_FOUND, "EVENT_NOT_FOUND", "No such event"));
+    Phases.mark("look");
     if (seats.getFirst() < 1 || seats.getLast() > look.eventSeats()) {
       throw new ApiException(HttpStatus.NOT_FOUND, "SEAT_NOT_FOUND", "No such seat");
     }
@@ -61,53 +63,68 @@ public class HoldService {
     }
     // Most losers of a popular seat leave here, before anything is written or locked.
     if (look.decisive() && !look.taken().isEmpty()) {
-      throw seatsTaken(look.taken());
+      throw seatsTaken(look.taken(), "look");
     }
 
-    return tx.execute(status -> {
-      Optional<UUID> earlier = idempotency.begin(buyerId, key, "HOLD", eventId + "|" + seats);
-      if (earlier.isPresent()) {
-        return new Outcome<>(queries.hold(earlier.get(), buyerId).orElseThrow(), true);
-      }
-
-      // The partial unique index allows 1 live hold per buyer and event.
-      HoldView hold =
-          jdbc.sql(
-                  """
-                  INSERT INTO hold (id, event_id, buyer_id, seat_nos, status, created_at,
-                                    expires_at)
-                  SELECT uuidv7(), e.id, :buyerId, ARRAY[:seats]::int[], 'ACTIVE', t.now,
-                         t.now + make_interval(secs => e.hold_ttl_s)
-                    FROM event e CROSS JOIN (SELECT db_now() AS now) t
-                   WHERE e.id = :eventId
-                  ON CONFLICT (event_id, buyer_id) WHERE status = 'ACTIVE' DO NOTHING
-                  RETURNING id, event_id, seat_nos, status, expires_at,
-                            created_at AS server_time
-                  """)
-              .param("buyerId", buyerId)
-              .param("seats", seats)
-              .param("eventId", eventId)
-              .query(SaleQueries::holdView)
-              .optional()
-              .orElseThrow(() ->
-                  new ApiException(
-                      HttpStatus.CONFLICT, "HOLD_LIMIT", "You already hold seats for this event"));
-
-      List<Integer> claimed =
-          claimer.claim(eventId, seats, hold.holdId(), buyerId, hold.expiresAt());
-      if (claimed.size() != seats.size()) {
-        List<Integer> taken = new ArrayList<>(seats);
-        taken.removeAll(claimed);
-        throw seatsTaken(taken);
-      }
-      idempotency.complete(buyerId, key, hold.holdId());
-      return new Outcome<>(hold, false);
-    });
+    try {
+      return tx.execute(status -> insertAndClaim(buyerId, eventId, seats, key));
+    } finally {
+      Phases.mark("end");
+    }
   }
 
-  private static ApiException seatsTaken(List<Integer> taken) {
+  private Outcome<HoldView> insertAndClaim(
+      UUID buyerId, long eventId, List<Integer> seats, String key) {
+    Phases.mark("connection");
+    Optional<UUID> earlier = idempotency.begin(buyerId, key, "HOLD", eventId + "|" + seats);
+    if (earlier.isPresent()) {
+      return new Outcome<>(queries.hold(earlier.get(), buyerId).orElseThrow(), true);
+    }
+
+    // The partial unique index allows 1 live hold per buyer and event.
+    HoldView hold =
+        jdbc.sql(
+                """
+                INSERT INTO hold (id, event_id, buyer_id, seat_nos, status, created_at,
+                                  expires_at)
+                SELECT uuidv7(), e.id, :buyerId, ARRAY[:seats]::int[], 'ACTIVE', t.now,
+                       t.now + make_interval(secs => e.hold_ttl_s)
+                  FROM event e CROSS JOIN (SELECT db_now() AS now) t
+                 WHERE e.id = :eventId
+                ON CONFLICT (event_id, buyer_id) WHERE status = 'ACTIVE' DO NOTHING
+                RETURNING id, event_id, seat_nos, status, expires_at,
+                          created_at AS server_time
+                """)
+            .param("buyerId", buyerId)
+            .param("seats", seats)
+            .param("eventId", eventId)
+            .query(SaleQueries::holdView)
+            .optional()
+            .orElseThrow(() ->
+                new ApiException(
+                    HttpStatus.CONFLICT, "HOLD_LIMIT", "You already hold seats for this event"));
+    Phases.mark("write");
+
+    List<Integer> claimed = claimer.claim(eventId, seats, hold.holdId(), buyerId, hold.expiresAt());
+    if (claimed.size() != seats.size()) {
+      List<Integer> taken = new ArrayList<>(seats);
+      taken.removeAll(claimed);
+      throw seatsTaken(taken, "guard");
+    }
+    idempotency.complete(buyerId, key, hold.holdId());
+    return new Outcome<>(hold, false);
+  }
+
+  /**
+   * @param refusedBy "look" if the seats were already gone when the request came in, "guard" if it
+   *     lost the race for them
+   */
+  private static ApiException seatsTaken(List<Integer> taken, String refusedBy) {
     return new ApiException(
-        HttpStatus.CONFLICT, "SEATS_TAKEN", "Some seats are not available", Map.of("taken", taken));
+        HttpStatus.CONFLICT,
+        "SEATS_TAKEN",
+        "Some seats are not available",
+        Map.of("taken", taken, "refusedBy", refusedBy));
   }
 
   public void release(UUID buyerId, UUID holdId) {

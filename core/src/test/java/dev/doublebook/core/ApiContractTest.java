@@ -2,12 +2,14 @@ package dev.doublebook.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.doublebook.core.catalog.Catalog;
 import dev.doublebook.core.identity.TokenService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -36,6 +38,7 @@ class ApiContractTest extends IntegrationTest {
   int port;
 
   @Autowired TokenService tokens;
+  @Autowired Catalog catalog;
 
   @Test
   void sessionTakesNoInputAndReturnsAGeneratedPseudonym() throws Exception {
@@ -153,6 +156,43 @@ class ApiContractTest extends IntegrationTest {
 
     jdbc.sql("DELETE FROM event WHERE id = :id").param("id", full).update();
     assertThat(call("POST", "/api/v1/arena/events", null, null, json).status()).isEqualTo(201);
+  }
+
+  @Test
+  void loserLearnsWhereTheRequestWasRefusedAndHowLongEachPhaseTook() throws Exception {
+    String holds = holdsOf(arena(4));
+    String loserToken = session();
+    Instant before = Instant.now();
+
+    Reply winner = call("POST", holds, session(), key(), "{\"seats\":[1]}");
+    Reply loser = call("POST", holds, loserToken, key(), "{\"seats\":[1]}");
+
+    String timing = winner.headers().firstValue("Server-Timing").orElseThrow();
+    assertThat(timing)
+        .matches(
+            "start;desc=.+, look;dur=.+, connection;dur=.+, write;dur=.+, lock;dur=.+,"
+                + " claim;dur=.+, end;dur=.+");
+    assertThat(Instant.parse(timing.substring(12, timing.indexOf("\", look"))))
+        .isBetween(before, Instant.now());
+    assertThat(loser.code()).isEqualTo("409 SEATS_TAKEN");
+    assertThat(loser.body().path("refusedBy").asString()).isEqualTo("look");
+    assertThat(loser.headers().firstValue("Server-Timing").orElseThrow())
+        .matches("start;desc=\"[^\"]+\", look;dur=[0-9.]+");
+  }
+
+  @Test
+  void layoutDescribesTheSectionsAndMayBeCached() throws Exception {
+    long event = catalog.createEvent("hall", Catalog.Layout.full(2, 3, 4), 60, 5000);
+
+    Reply layout = call("GET", "/api/v1/events/" + event + "/layout", null, null, null);
+
+    assertThat(layout.body().toString())
+        .isEqualTo(
+            """
+            [{"name":"A","firstSeat":1,"rows":3,"cols":4,"priceCents":7000},\
+            {"name":"B","firstSeat":13,"rows":3,"cols":4,"priceCents":5000}]\
+            """);
+    assertThat(layout.headers().firstValue("Cache-Control").orElseThrow()).contains("immutable");
   }
 
   @Test
