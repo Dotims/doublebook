@@ -28,6 +28,7 @@ final class Scenarios {
 
   /** I1, I2: many buyers claim one seat in the same instant, every winner then tries to buy. */
   Result raceOneSeat(int buyers) throws Exception {
+    long failuresBefore = api.failures();
     long event = api.arena(4, 60);
     List<Api.Session> sessions = sessions(buyers);
     List<Callable<Api.Reply>> holds = new ArrayList<>();
@@ -48,16 +49,20 @@ final class Scenarios {
     List<Api.Reply> bought = together(checkouts);
     long winners = replies.stream().filter(Api.Reply::ok).count();
     long tickets = bought.stream().filter(Api.Reply::ok).count();
-    return new Result(
+    boolean losersRefused =
+        replies.stream().allMatch(r -> r.ok() || r.status() == 409)
+            && bought.stream().allMatch(r -> r.ok() || r.status() == 409);
+    return result(
         "race-one-seat",
-        attempts.get(),
         "%d holds granted of %d, %d purchases of %d, losers: %s"
             .formatted(winners, buyers, tickets, bought.size(), codes(replies)),
-        winners == 1 && tickets == 1);
+        winners == 1 && tickets == 1 && losersRefused,
+        failuresBefore);
   }
 
   /** I7: one request sent many times at once with the same key must have one effect. */
   Result replay(int copies) throws Exception {
+    long failuresBefore = api.failures();
     long event = api.arena(4, 60);
     Api.Session buyer = api.session();
     String holdKey = Api.key();
@@ -71,21 +76,22 @@ final class Scenarios {
         together(Collections.nCopies(copies, () -> api.checkout(buyer.token(), hold, checkoutKey)));
     Set<String> purchaseIds = ids(bought, "purchaseId");
     Api.Reply reused = api.hold(buyer.token(), event, List.of(3), holdKey);
-    int tickets = api.tickets(buyer.token()).body().size();
-    return new Result(
+    int tickets = ticketCount(buyer.token());
+    return result(
         "replay",
-        attempts.get(),
         "%d copies: %d distinct holds, %d distinct purchases, %d tickets, reused key: %s"
             .formatted(copies, holdIds.size(), purchaseIds.size(), tickets, reused.status()),
         holdIds.size() == 1
             && purchaseIds.size() == 1
             && tickets == 1
             && held.stream().allMatch(Api.Reply::ok)
-            && reused.status() == 422);
+            && reused.status() == 422,
+        failuresBefore);
   }
 
   /** I8: another buyer, or a damaged token, must not touch the hold. */
   Result stealHold() {
+    long failuresBefore = api.failures();
     long event = api.arena(4, 60);
     Api.Session owner = api.session();
     Api.Session thief = api.session();
@@ -106,19 +112,20 @@ final class Scenarios {
             api.checkout("", hold, Api.key()).status());
     attempts.addAndGet(statuses.size());
     boolean ownerStillBuys = api.checkout(owner.token(), hold, Api.key()).ok();
-    int thiefTickets = api.tickets(thief.token()).body().size();
-    return new Result(
+    int thiefTickets = ticketCount(thief.token());
+    return result(
         "steal-hold",
-        attempts.get(),
         "foreign and damaged tokens answered %s, owner bought: %s, thief tickets: %d"
             .formatted(statuses, ownerStillBuys, thiefTickets),
         statuses.equals(List.of(404, 404, 401, 401, 401, 401))
             && ownerStillBuys
-            && thiefTickets == 0);
+            && thiefTickets == 0,
+        failuresBefore);
   }
 
   /** I1, I3: more buyers than seats fight over a small event until it is sold out. */
   Result sweep(int seats, int buyers) throws Exception {
+    long failuresBefore = api.failures();
     long event = api.arena(seats, 60);
     List<Callable<Api.Reply>> shoppers = new ArrayList<>();
     for (Api.Session s : sessions(buyers)) {
@@ -149,12 +156,30 @@ final class Scenarios {
         }
       }
     }
-    return new Result(
+    return result(
         "sweep",
-        attempts.get(),
         "%d buyers, %d seats: %d purchases, %d tickets on %d distinct seats"
             .formatted(buyers, seats, purchases, soldSeatCount, soldSeats.size()),
-        soldSeatCount == soldSeats.size() && soldSeats.size() <= seats);
+        purchases > 0
+            && purchases == soldSeatCount
+            && soldSeatCount == soldSeats.size()
+            && soldSeats.size() <= seats,
+        failuresBefore);
+  }
+
+  private Result result(String name, String observed, boolean held, long failuresBefore) {
+    long failures = api.failures() - failuresBefore;
+    return new Result(
+        name,
+        attempts.get(),
+        failures == 0 ? observed : observed + ", failed requests: " + failures,
+        held && failures == 0);
+  }
+
+  /** -1 when the list could not be read, so a failed request never counts as "no tickets". */
+  private int ticketCount(String token) {
+    Api.Reply reply = api.tickets(token);
+    return reply.ok() && reply.body().isArray() ? reply.body().size() : -1;
   }
 
   private List<Api.Session> sessions(int count) throws Exception {

@@ -8,17 +8,24 @@ import java.util.Set;
 /** Runs attack scenarios against your own instance and asks the auditor for the verdict. */
 public final class Main {
 
-  private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1", "[::1]", "core");
+  private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1", "[::1]");
 
   private Main() {}
+
+  static boolean isLocal(URI target) {
+    return target.getHost() != null && LOCAL.contains(target.getHost());
+  }
 
   public static void main(String[] args) throws Exception {
     String scenario = args.length > 0 ? args[0] : "all";
     URI core = URI.create(option(args, "--target", "http://localhost:18081"));
     URI auditor = URI.create(option(args, "--auditor", "http://localhost:18082"));
     int buyers = Integer.parseInt(option(args, "--buyers", "200"));
-    if (!LOCAL.contains(core.getHost())
-        && !"yes".equals(System.getenv("DOUBLEBOOK_I_OWN_THE_TARGET"))) {
+    if (core.getHost() == null || auditor.getHost() == null) {
+      System.err.println("--target and --auditor must be URLs such as http://localhost:18081");
+      System.exit(2);
+    }
+    if (!isLocal(core) && !"yes".equals(System.getenv("DOUBLEBOOK_I_OWN_THE_TARGET"))) {
       System.err.println(
           "Refusing to attack "
               + core.getHost()

@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -31,6 +32,7 @@ final class Api {
 
   private final URI core;
   private final URI auditor;
+  private final AtomicLong failures = new AtomicLong();
   private final HttpClient http =
       HttpClient.newBuilder()
           .version(HttpClient.Version.HTTP_1_1)
@@ -41,6 +43,11 @@ final class Api {
   Api(URI core, URI auditor) {
     this.core = core;
     this.auditor = auditor;
+  }
+
+  /** Requests that got no answer or a 5xx: neither a success nor a refusal. */
+  long failures() {
+    return failures.get();
   }
 
   Session session() {
@@ -114,8 +121,12 @@ final class Api {
       String text = response.body();
       JsonNode body =
           text == null || text.isBlank() ? JSON.createObjectNode() : JSON.readTree(text);
+      if (response.statusCode() >= 500) {
+        failures.incrementAndGet();
+      }
       return new Reply(response.statusCode(), body);
     } catch (IOException e) {
+      failures.incrementAndGet();
       return new Reply(0, JSON.createObjectNode().put("code", "IO_ERROR"));
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
