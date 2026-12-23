@@ -24,7 +24,8 @@ class Idempotency {
 
   /**
    * Runs inside the caller's transaction. Returns the resource of an earlier request with this key,
-   * or empty if this request is the first and may proceed.
+   * or empty if this request is the first and may proceed. A token can outlive its buyer, for
+   * example when old data is purged. Such a request gets the same answer as an invalid token.
    */
   Optional<UUID> begin(UUID buyerId, String key, String operation, String request) {
     if (key.length() < 8 || key.length() > 128 || !key.chars().allMatch(c -> c > 32 && c < 127)) {
@@ -37,7 +38,7 @@ class Idempotency {
         jdbc.sql(
                 """
                 INSERT INTO idempotency (buyer_id, key, operation, request_hash)
-                VALUES (:buyerId, :key, :operation, :hash)
+                SELECT id, :key, :operation, :hash FROM buyer WHERE id = :buyerId
                 ON CONFLICT (buyer_id, key) DO NOTHING
                 """)
             .param("buyerId", buyerId)
@@ -58,7 +59,8 @@ class Idempotency {
             .param("buyerId", buyerId)
             .param("key", key)
             .query(Stored.class)
-            .single();
+            .optional()
+            .orElseThrow(ApiException::unauthorized);
     if (!stored.operation().equals(operation) || !stored.requestHash().equals(hash)) {
       throw new ApiException(
           HttpStatus.UNPROCESSABLE_CONTENT,

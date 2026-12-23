@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** The cleanup job ends expired holds and frees only the seats they still own. */
 class HoldReaperTest extends IntegrationTest {
@@ -18,7 +17,6 @@ class HoldReaperTest extends IntegrationTest {
   @Autowired HoldService holds;
   @Autowired CheckoutService checkouts;
   @Autowired Catalog catalog;
-  @Autowired JdbcClient jdbc;
 
   @Test
   void expiredHoldIsEndedAndItsSeatsAreFreed() {
@@ -29,7 +27,7 @@ class HoldReaperTest extends IntegrationTest {
     reaper.reap();
     assertThat(holdStatus(hold)).isEqualTo("ACTIVE");
 
-    moveDeadlineIntoThePast(hold);
+    expire(hold);
     reaper.reap();
 
     assertThat(holdStatus(hold)).isEqualTo("EXPIRED");
@@ -44,7 +42,7 @@ class HoldReaperTest extends IntegrationTest {
     UUID first = newBuyer();
     UUID second = newBuyer();
     HoldView stale = holds.create(first, event, List.of(1, 2), key()).body();
-    moveDeadlineIntoThePast(stale);
+    expire(stale);
     HoldView fresh = holds.create(second, event, List.of(1), key()).body();
 
     reaper.reap();
@@ -60,21 +58,12 @@ class HoldReaperTest extends IntegrationTest {
     UUID buyer = newBuyer();
     HoldView hold = holds.create(buyer, event, List.of(3), key()).body();
     checkouts.checkout(buyer, hold.holdId(), key());
-    moveDeadlineIntoThePast(hold);
+    expire(hold);
 
     reaper.reap();
 
     assertThat(holdStatus(hold)).isEqualTo("CONVERTED");
     assertThat(seatStatuses(event)).containsExactly("FREE", "FREE", "SOLD", "FREE");
-  }
-
-  private void moveDeadlineIntoThePast(HoldView hold) {
-    jdbc.sql("UPDATE hold SET expires_at = db_now() - interval '1 second' WHERE id = :id")
-        .param("id", hold.holdId())
-        .update();
-    jdbc.sql("UPDATE seat SET held_until = db_now() - interval '1 second' WHERE hold_id = :id")
-        .param("id", hold.holdId())
-        .update();
   }
 
   private String holdStatus(HoldView hold) {
@@ -101,15 +90,5 @@ class HoldReaperTest extends IntegrationTest {
         .param("reason", reason)
         .query(Integer.class)
         .single();
-  }
-
-  private UUID newBuyer() {
-    return jdbc.sql("INSERT INTO buyer (id, pseudonym) VALUES (uuidv7(), 'test') RETURNING id")
-        .query(UUID.class)
-        .single();
-  }
-
-  private static String key() {
-    return UUID.randomUUID().toString();
   }
 }

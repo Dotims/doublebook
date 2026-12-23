@@ -55,8 +55,8 @@ More in [architecture](docs/architecture.md).
 
 | Test | What it shows |
 | --- | --- |
-| `SalePathTest` | On a real PostgreSQL 19, 64 buyers race for 1 seat and end with 1 hold and 1 ticket. Overlapping holds of several seats are all or nothing. Replays, foreign buyers and expired holds behave as the spec says. |
-| `ApiContractTest` | The public contract over HTTP: status codes, error codes, the replay header, 401 for a damaged token. |
+| `SalePathTest` | On a real PostgreSQL 19, 64 buyers race for 1 seat and end with 1 hold and 1 ticket. Overlapping holds of several seats are all or nothing, and a hold locks its seats in ascending order. Replays, foreign buyers and expired holds behave as the spec says. |
+| `ApiContractTest` | The public contract over HTTP: status codes, error codes, the replay header, 401 for a token that is damaged, respelled or older than its buyer. |
 | `HoldReaperTest` | The cleanup job ends expired holds and frees only the seats they still own. |
 | `SeatWritersTest` | SQL that writes to the seat table lives in 4 classes: the catalog, which creates the rows, and the 3 that change them. |
 | `SeatModelTest`, `HistoryAuditTest` | The auditor's own model: each legal step, each kind of illegal step with the invariant it breaks, events that arrive out of order, and gaps. |
@@ -79,10 +79,11 @@ Not done yet: property tests with random interleavings, a checker for the histor
 | [0005](docs/decisions/0005-session-tokens.md) | Session tokens without a security framework |
 | [0006](docs/decisions/0006-idempotency.md) | Idempotency keys stored with the effect |
 | [0007](docs/decisions/0007-auditor-event-feed.md) | How the auditor reads events without losing any |
+| [0008](docs/decisions/0008-claim-strategy.md) | How a hold claims its seats, chosen after [comparing 9 ways](docs/reports/2026-12-23-claim-strategies.md) |
 
 ## Incidents
 
-No run so far has broken an invariant in the real core. When one does, its report goes to `docs/incidents/` with the cause, the fix and a regression test.
+No run so far has sold a seat twice in the real core. Every flaw found in the core, in the judge or in the attack kit gets a report with the cause, the fix and a regression test.
 
 | # | What | Found by |
 | --- | --- | --- |
@@ -91,6 +92,7 @@ No run so far has broken an invariant in the real core. When one does, its repor
 | [0003](docs/incidents/0003-auditor-blind-behind-open-transaction.md) | The auditor could stop seeing new events and still report a clean, fresh check. | review, then a test |
 | [0004](docs/incidents/0004-auditor-out-of-memory-on-restart.md) | The auditor ran out of memory when it restarted on 300,000 events. | review, then a run in its container |
 | [0005](docs/incidents/0005-violations-the-auditor-could-miss.md) | The auditor could forget a violation, count 2 as 1, or miss a ticket issued to the wrong buyer. | review, then tests |
+| [0006](docs/incidents/0006-altered-token-accepted.md) | The core accepted a session token with a changed last character. It gave no extra access, but invariant I8 forbids it. | review, then a test |
 
 ## Limitations
 
@@ -101,10 +103,9 @@ No run so far has broken an invariant in the real core. When one does, its repor
 - One person can open many sessions and hold many seats until the holds expire. Limits per address will slow this down without preventing it.
 - Flyway 12.11 warns that PostgreSQL 19 is newer than the versions it was verified with. The migrations run, and the tests use the same version.
 
-An independent review on 2026-12-23 found no way to sell a seat twice. It did find gaps in the judge and in the attack kit, which are fixed and have tests (incidents 0002 to 0005). These smaller findings are still open:
+An independent review on 2026-12-23 found no way to sell a seat twice. It did find gaps in the judge and in the attack kit, which are fixed and have tests (incidents 0002 to 0006). These findings are still open:
 
-- A session token still passes when its last character is changed in a bit that base64 does not use. The change gives no extra rights, but I8 says that an altered token has no effect.
-- A session token from before the database was deleted gets a 500 answer. It should get a 401.
+- The auditor would not notice a seat that changed without an event. It compares the state with the invariants and replays the events, but it does not yet compare the two with each other.
 - Anyone can create small events for attack runs, without a limit and without cleanup.
 
 ## More

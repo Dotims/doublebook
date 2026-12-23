@@ -14,7 +14,7 @@ Visitors are anonymous. There are no accounts and the service stores no personal
 base64url(buyerId ":" expiryEpochSeconds) "." base64url(HMAC-SHA256(secret, payload))
 ```
 
-`TokenService` verifies the signature with a constant-time comparison and then checks the expiry. The secret comes from the environment, must be at least 32 bytes long, and the service does not start without it. The buyer id taken from the token is part of the `WHERE` clause of every write, so a valid token for one buyer gives no access to another buyer's hold.
+`TokenService` rebuilds the token it would have issued for that payload, compares the text in constant time and then checks the expiry. A token therefore has exactly 1 valid spelling ([incident 0006](../incidents/0006-altered-token-accepted.md)). The secret comes from the environment, must be at least 32 bytes long, and the service does not start without it. The buyer id taken from the token is part of the `WHERE` clause of every write, so a valid token for one buyer gives no access to another buyer's hold.
 
 ## Rejected
 

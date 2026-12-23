@@ -37,24 +37,23 @@ public class TokenService {
   public Issued issue(UUID buyerId) {
     Instant expiresAt = clock.instant().plus(properties.tokenTtl());
     String payload = buyerId + ":" + expiresAt.getEpochSecond();
-    byte[] payloadBytes = payload.getBytes(StandardCharsets.UTF_8);
-    String token =
-        ENCODER.encodeToString(payloadBytes) + "." + ENCODER.encodeToString(sign(payloadBytes));
-    return new Issued(token, expiresAt);
+    return new Issued(token(payload.getBytes(StandardCharsets.UTF_8)), expiresAt);
   }
 
   public Optional<UUID> verify(String token) {
     try {
       int dot = token.indexOf('.');
-      if (dot <= 0 || dot != token.lastIndexOf('.')) {
+      if (dot <= 0) {
         return Optional.empty();
       }
-      byte[] payloadBytes = DECODER.decode(token.substring(0, dot));
-      byte[] signature = DECODER.decode(token.substring(dot + 1));
-      if (!MessageDigest.isEqual(sign(payloadBytes), signature)) {
+      byte[] payload = DECODER.decode(token.substring(0, dot));
+      // Compared as text: decoded bytes would match for more than one spelling of a token.
+      if (!MessageDigest.isEqual(
+          token(payload).getBytes(StandardCharsets.UTF_8),
+          token.getBytes(StandardCharsets.UTF_8))) {
         return Optional.empty();
       }
-      String[] parts = new String(payloadBytes, StandardCharsets.UTF_8).split(":");
+      String[] parts = new String(payload, StandardCharsets.UTF_8).split(":");
       if (parts.length != 2 || Long.parseLong(parts[1]) <= clock.instant().getEpochSecond()) {
         return Optional.empty();
       }
@@ -62,6 +61,10 @@ public class TokenService {
     } catch (IllegalArgumentException e) {
       return Optional.empty();
     }
+  }
+
+  private String token(byte[] payload) {
+    return ENCODER.encodeToString(payload) + "." + ENCODER.encodeToString(sign(payload));
   }
 
   private byte[] sign(byte[] payload) {

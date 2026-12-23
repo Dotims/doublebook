@@ -2,13 +2,16 @@ package dev.doublebook.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.doublebook.core.identity.TokenService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,8 +29,13 @@ class ApiContractTest extends IntegrationTest {
     }
   }
 
+  private static final String BASE64URL =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
   @Value("${local.server.port}")
   int port;
+
+  @Autowired TokenService tokens;
 
   @Test
   void sessionTakesNoInputAndReturnsAGeneratedPseudonym() throws Exception {
@@ -95,6 +103,38 @@ class ApiContractTest extends IntegrationTest {
   }
 
   @Test
+  void tokenHasOnlyOneValidSpelling() throws Exception {
+    String token = session();
+    // The last character of each part carries 2 bits that a base64 decoder ignores.
+    String payloadChanged = withNextLetter(token, token.indexOf('.') - 1);
+    String signatureChanged = withNextLetter(token, token.length() - 1);
+
+    assertThat(List.of(payloadChanged, signatureChanged, token + "="))
+        .allSatisfy(altered ->
+            assertThat(call("GET", "/api/v1/tickets", altered, null, null).code())
+                .isEqualTo("401 UNAUTHORIZED"));
+  }
+
+  @Test
+  void tokenOfABuyerWhoIsGoneGets401() throws Exception {
+    String token = tokens.issue(UUID.randomUUID()).token();
+    long event = arena(4);
+
+    assertThat(call("POST", holdsOf(event), token, key(), "{\"seats\":[1]}").code())
+        .isEqualTo("401 UNAUTHORIZED");
+  }
+
+  @Test
+  void bodyFarLargerThanAnyValidOneIsRefused() throws Exception {
+    String token = session();
+    long event = arena(4);
+    String body = "{\"seats\":[1],\"note\":\"" + "x".repeat(100_000) + "\"}";
+
+    assertThat(call("POST", holdsOf(event), token, key(), body).code())
+        .isEqualTo("400 INVALID_REQUEST");
+  }
+
+  @Test
   void errorsAreProblemDocumentsWithACode() throws Exception {
     String owner = session();
     String other = session();
@@ -133,6 +173,11 @@ class ApiContractTest extends IntegrationTest {
         .isEqualTo(204);
   }
 
+  private static String withNextLetter(String token, int at) {
+    char next = BASE64URL.charAt(BASE64URL.indexOf(token.charAt(at)) + 1);
+    return token.substring(0, at) + next + token.substring(at + 1);
+  }
+
   private String session() throws Exception {
     return call("POST", "/api/v1/sessions", null, null, null).body().path("token").asString();
   }
@@ -144,10 +189,6 @@ class ApiContractTest extends IntegrationTest {
 
   private static String holdsOf(long event) {
     return "/api/v1/events/" + event + "/holds";
-  }
-
-  private static String key() {
-    return UUID.randomUUID().toString();
   }
 
   private Reply call(String method, String path, String token, String key, String json)

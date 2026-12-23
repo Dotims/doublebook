@@ -4,6 +4,11 @@ spring:
   threads:
     virtual:
       enabled: true
+  jackson:
+    factory:
+      constraints:
+        read:
+          max-document-length: 4096
   datasource:
     url: jdbc:postgresql://localhost:18432/doublebook
     username: core_app

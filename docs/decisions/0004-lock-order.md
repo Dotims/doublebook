@@ -19,4 +19,4 @@ A hold can cover up to 4 seats. Two buyers who pick overlapping seats in a diffe
 
 ## Consequences
 
-The ordered lock costs one extra statement per operation. Stage 1 measures that cost against the alternatives and records the result in its own decision.
+The ordered lock costs 1 extra statement, which is 1 of the 6 or 7 round trips of a hold ([measured](../reports/2026-12-23-claim-strategies.md)). In that comparison the variant without the lock never deadlocked, because PostgreSQL chose the index. `SalePathTest` therefore takes the indexes away for one transaction and checks that a hold still waits for its lowest seat before it locks any other. The test fails when the `ORDER BY` or the whole locking query is removed.

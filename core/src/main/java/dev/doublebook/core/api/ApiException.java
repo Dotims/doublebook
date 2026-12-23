@@ -20,6 +20,10 @@ public final class ApiException extends RuntimeException {
     this.details = details;
   }
 
+  public static ApiException unauthorized() {
+    return new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Missing or invalid token");
+  }
+
   public HttpStatus status() {
     return status;
   }

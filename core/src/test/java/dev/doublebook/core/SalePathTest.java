@@ -10,6 +10,8 @@ import dev.doublebook.core.sale.HoldService;
 import dev.doublebook.core.sale.SaleViews.HoldView;
 import dev.doublebook.core.sale.SaleViews.Outcome;
 import dev.doublebook.core.sale.SaleViews.PurchaseView;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -19,9 +21,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** The sale rules at the service level, with real concurrency against a real PostgreSQL. */
 class SalePathTest extends IntegrationTest {
@@ -29,7 +32,8 @@ class SalePathTest extends IntegrationTest {
   @Autowired HoldService holds;
   @Autowired CheckoutService checkouts;
   @Autowired Catalog catalog;
-  @Autowired JdbcClient jdbc;
+  @Autowired DataSource dataSource;
+  @Autowired TransactionTemplate tx;
 
   @Test
   void manyBuyersRaceForOneSeatAndExactlyOneWins() throws Exception {
@@ -68,6 +72,36 @@ class SalePathTest extends IntegrationTest {
             .query(Integer.class)
             .single();
     assertThat(held).isEqualTo(3);
+  }
+
+  @Test
+  void holdLocksItsSeatsInAscendingOrder() throws Exception {
+    long event = catalog.createEvent("order", Catalog.Layout.single(4), 60, 5000);
+    UUID buyer = newBuyer();
+    // A changed row moves behind its neighbours, so without an index seat 1 is read last.
+    jdbc.sql("UPDATE seat SET price_cents = 6000 WHERE event_id = :e AND seat_no = 1")
+        .param("e", event)
+        .update();
+
+    try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+        Connection other = dataSource.getConnection();
+        Statement lock = other.createStatement()) {
+      other.setAutoCommit(false);
+      lock.execute("SELECT FROM seat WHERE event_id = " + event + " AND seat_no = 1 FOR UPDATE");
+      Future<Outcome<HoldView>> hold =
+          pool.submit(() ->
+              tx.execute(status -> {
+                jdbc.sql("SET LOCAL enable_indexscan = off").update();
+                jdbc.sql("SET LOCAL enable_bitmapscan = off").update();
+                return holds.create(buyer, event, List.of(3, 2, 1), key());
+              }));
+      awaitASessionThatWaitsForALock();
+
+      assertThat(seatsWithoutALock(event)).containsExactly(2, 3, 4);
+
+      other.rollback();
+      assertThat(hold.get().body().seats()).containsExactly(1, 2, 3);
+    }
   }
 
   @Test
@@ -128,14 +162,14 @@ class SalePathTest extends IntegrationTest {
   }
 
   @Test
-  void expiredHoldIsTakenOverAndItsBuyerCanNoLongerBuy() throws Exception {
-    long event = catalog.createEvent("expiry", Catalog.Layout.single(4), 1, 5000);
+  void expiredHoldIsTakenOverAndItsBuyerCanNoLongerBuy() {
+    long event = catalog.createEvent("expiry", Catalog.Layout.single(4), 60, 5000);
     UUID first = newBuyer();
     UUID second = newBuyer();
     HoldView stale = holds.create(first, event, List.of(1), key()).body();
     assertThat(tryHold(second, event, List.of(1))).isEmpty();
 
-    Thread.sleep(1200);
+    expire(stale);
     HoldView fresh = holds.create(second, event, List.of(1), key()).body();
 
     assertThatThrownBy(() -> checkouts.checkout(first, stale.holdId(), key()))
@@ -143,6 +177,31 @@ class SalePathTest extends IntegrationTest {
             ApiException.class, e -> assertThat(e.code()).isEqualTo("HOLD_LOST"));
     assertThat(checkouts.checkout(second, fresh.holdId(), key()).body().status()).isEqualTo("PAID");
     assertThat(validTickets(event, 1)).isEqualTo(1);
+  }
+
+  private void awaitASessionThatWaitsForALock() throws InterruptedException {
+    String waiting =
+        """
+        SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'
+        """;
+    for (int i = 0; i < 500; i++) {
+      if (jdbc.sql(waiting).query(Integer.class).single() > 0) {
+        return;
+      }
+      Thread.sleep(20);
+    }
+    throw new AssertionError("no session waits for a lock");
+  }
+
+  private List<Integer> seatsWithoutALock(long event) {
+    return jdbc.sql(
+            """
+            SELECT seat_no FROM seat WHERE event_id = :e ORDER BY seat_no FOR UPDATE SKIP LOCKED
+            """)
+        .param("e", event)
+        .query(Integer.class)
+        .list();
   }
 
   private Optional<HoldView> tryHold(UUID buyer, long event, List<Integer> seats) {
@@ -174,12 +233,6 @@ class SalePathTest extends IntegrationTest {
     return present;
   }
 
-  private UUID newBuyer() {
-    return jdbc.sql("INSERT INTO buyer (id, pseudonym) VALUES (uuidv7(), 'test') RETURNING id")
-        .query(UUID.class)
-        .single();
-  }
-
   private UUID buyerOf(HoldView hold) {
     return jdbc.sql("SELECT buyer_id FROM hold WHERE id = :id")
         .param("id", hold.holdId())
@@ -194,9 +247,5 @@ class SalePathTest extends IntegrationTest {
         .param("s", seat)
         .query(Integer.class)
         .single();
-  }
-
-  private static String key() {
-    return UUID.randomUUID().toString();
   }
 }
