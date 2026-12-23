@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.doublebook.core.IntegrationTest;
 import dev.doublebook.core.catalog.Catalog;
-import dev.doublebook.core.sale.CheckoutService;
+import dev.doublebook.core.payment.CheckoutService;
 import dev.doublebook.core.sale.HoldService;
 import dev.doublebook.core.sale.SaleViews.HoldView;
 import java.time.Duration;
@@ -59,9 +59,9 @@ class OutboxRelayTest extends IntegrationTest {
     HoldView released = holds.create(newBuyer(), event, List.of(3), key()).body();
     holds.release(ownerOf(released), released.holdId());
 
-    List<SeatEventMessage> messages = read(event, 6);
+    List<SeatEventMessage> messages = read(event, 8);
 
-    assertThat(messages).hasSize(6);
+    assertThat(messages).hasSize(8);
     assertThat(newestOf(messages)).isEqualTo(seatTable(event));
   }
 
@@ -75,28 +75,28 @@ class OutboxRelayTest extends IntegrationTest {
       KAFKA.getDockerClient().unpauseContainerCmd(KAFKA.getContainerId()).exec();
     }
 
-    assertThat(newestOf(read(event, 4))).isEqualTo(seatTable(event));
+    assertThat(newestOf(read(event, 6))).isEqualTo(seatTable(event));
   }
 
   @Test
   void crashBeforeTheCursorMovesSendsEventsAgainAndChangesNothing() {
     long event = catalog.createEvent("again", Catalog.Layout.single(4), 60, 5000);
     sellSeatsOneAndTwo(event);
-    read(event, 4);
+    read(event, 6);
 
     relay.stop();
     jdbc.sql("UPDATE outbox_cursor SET txid = '0', id = 0").update();
     relay.start();
 
-    List<SeatEventMessage> messages = read(event, 8);
-    assertThat(messages).hasSize(8);
+    List<SeatEventMessage> messages = read(event, 12);
+    assertThat(messages).hasSize(12);
     assertThat(newestOf(messages)).isEqualTo(seatTable(event));
   }
 
   private void sellSeatsOneAndTwo(long event) {
     UUID buyer = newBuyer();
     HoldView hold = holds.create(buyer, event, List.of(1, 2), key()).body();
-    checkouts.checkout(buyer, hold.holdId(), key());
+    checkouts.checkout(buyer, hold.holdId(), "ok", key());
   }
 
   private UUID ownerOf(HoldView hold) {

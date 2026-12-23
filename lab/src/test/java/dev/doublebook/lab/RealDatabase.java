@@ -2,6 +2,10 @@ package dev.doublebook.lab;
 
 import dev.doublebook.auditor.Auditor;
 import dev.doublebook.core.CoreApplication;
+import dev.doublebook.payments.PaymentSim;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
@@ -25,6 +29,7 @@ final class RealDatabase {
   private static final String AUDITOR_PASSWORD = random();
   private static final AtomicInteger COUNT = new AtomicInteger();
   private static final PostgreSQLContainer POSTGRES = start();
+  private static final PaymentSim PROVIDER = startProvider();
   private static final DataSource ADMIN =
       source(url("postgres"), POSTGRES.getUsername(), POSTGRES.getPassword());
 
@@ -41,17 +46,26 @@ final class RealDatabase {
   }
 
   /**
-   * @param broken with the seat claims of the module lab, which check first and write later
+   * @param broken with the sale path of the module lab, which checks first and writes later
    */
   ConfigurableApplicationContext startCore(boolean broken) {
-    return new SpringApplicationBuilder(CoreApplication.class)
-        .run(
-            "--spring.datasource.url=" + url,
-            "--spring.datasource.password=" + CORE_PASSWORD,
-            "--doublebook.token-secret=" + random(),
-            "--server.port=0",
-            "--doublebook.reaper-interval=1h",
-            "--doublebook.sabotage=" + broken);
+    ConfigurableApplicationContext context =
+        new SpringApplicationBuilder(CoreApplication.class)
+            .run(
+                "--spring.datasource.url=" + url,
+                "--spring.datasource.password=" + CORE_PASSWORD,
+                "--doublebook.token-secret=" + random(),
+                "--server.port=0",
+                "--doublebook.payments.provider-url=" + PROVIDER.url(),
+                "--doublebook.payments.provider-key=" + PROVIDER.settings().merchantKey(),
+                "--doublebook.payments.webhook-secret=" + PROVIDER.settings().webhookSecret(),
+                "--doublebook.payments.poll-interval=50ms",
+                "--doublebook.payments.longest-pause=500ms",
+                "--doublebook.reaper-interval=1h",
+                "--doublebook.sabotage=" + broken);
+    String port = context.getEnvironment().getRequiredProperty("local.server.port");
+    PROVIDER.sendNoticesTo(URI.create("http://localhost:" + port + "/api/v1/webhooks/payments"));
+    return context;
   }
 
   void migrateCore() {
@@ -98,6 +112,14 @@ final class RealDatabase {
         + POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT)
         + "/"
         + database;
+  }
+
+  private static PaymentSim startProvider() {
+    try {
+      return PaymentSim.temporary();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private static PostgreSQLContainer start() {

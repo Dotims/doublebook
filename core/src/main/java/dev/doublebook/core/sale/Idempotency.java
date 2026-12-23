@@ -12,7 +12,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 @Component
-class Idempotency {
+public class Idempotency {
+
+  public static final String KEY_HEADER = "Idempotency-Key";
 
   private record Stored(String operation, String requestHash, UUID resourceId) {}
 
@@ -27,7 +29,7 @@ class Idempotency {
    * or empty if this request is the first and may proceed. A token can outlive its buyer, for
    * example when old data is purged. Such a request gets the same answer as an invalid token.
    */
-  Optional<UUID> begin(UUID buyerId, String key, String operation, String request) {
+  public Optional<UUID> begin(UUID buyerId, String key, String operation, String request) {
     requireValid(key);
     String hash = sha256(operation + "|" + request);
     // A concurrent request with the same key blocks here until the first one commits or aborts.
@@ -74,7 +76,7 @@ class Idempotency {
     }
   }
 
-  void complete(UUID buyerId, String key, UUID resourceId) {
+  public void complete(UUID buyerId, String key, UUID resourceId) {
     jdbc.sql(
             """
             UPDATE idempotency SET resource_id = :resourceId

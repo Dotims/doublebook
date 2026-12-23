@@ -1,6 +1,7 @@
 package dev.doublebook.lab;
 
 import dev.doublebook.core.sale.SeatClaimer;
+import dev.doublebook.core.sale.SeatExtender;
 import dev.doublebook.core.sale.SeatSeller;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -18,6 +19,12 @@ public class SabotageAutoConfiguration {
   @Primary
   SeatClaimer naiveSeatClaimer(JdbcClient jdbc) {
     return new NaiveSeatClaimer(jdbc);
+  }
+
+  @Bean
+  @Primary
+  SeatExtender naiveSeatExtender(JdbcClient jdbc) {
+    return new NaiveSeatExtender(jdbc);
   }
 
   @Bean

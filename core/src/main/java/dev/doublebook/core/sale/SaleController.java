@@ -3,8 +3,6 @@ package dev.doublebook.core.sale;
 import dev.doublebook.core.api.ApiException;
 import dev.doublebook.core.identity.Buyer;
 import dev.doublebook.core.sale.SaleViews.HoldView;
-import dev.doublebook.core.sale.SaleViews.Outcome;
-import dev.doublebook.core.sale.SaleViews.PurchaseView;
 import dev.doublebook.core.sale.SaleViews.TicketView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
@@ -28,16 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 class SaleController {
 
-  private static final String KEY_HEADER = "Idempotency-Key";
-  private static final String REPLAY_HEADER = "Idempotent-Replay";
-
   private final HoldService holds;
-  private final CheckoutService checkouts;
   private final SaleQueries queries;
 
-  SaleController(HoldService holds, CheckoutService checkouts, SaleQueries queries) {
+  SaleController(HoldService holds, SaleQueries queries) {
     this.holds = holds;
-    this.checkouts = checkouts;
     this.queries = queries;
   }
 
@@ -48,9 +41,9 @@ class SaleController {
   ResponseEntity<HoldView> hold(
       Buyer buyer,
       @PathVariable long eventId,
-      @RequestHeader(KEY_HEADER) String key,
+      @RequestHeader(Idempotency.KEY_HEADER) String key,
       @Valid @RequestBody HoldRequest request) {
-    return respond(holds.create(buyer.id(), eventId, request.seats(), key));
+    return holds.create(buyer.id(), eventId, request.seats(), key).toResponse();
   }
 
   @GetMapping("/holds/{holdId}")
@@ -67,28 +60,8 @@ class SaleController {
     holds.release(buyer.id(), holdId);
   }
 
-  @PostMapping("/holds/{holdId}/checkout")
-  ResponseEntity<PurchaseView> checkout(
-      Buyer buyer, @PathVariable UUID holdId, @RequestHeader(KEY_HEADER) String key) {
-    return respond(checkouts.checkout(buyer.id(), holdId, key));
-  }
-
-  @GetMapping("/purchases/{purchaseId}")
-  PurchaseView purchase(Buyer buyer, @PathVariable UUID purchaseId) {
-    return queries
-        .purchase(purchaseId, buyer.id())
-        .orElseThrow(
-            () -> new ApiException(HttpStatus.NOT_FOUND, "PURCHASE_NOT_FOUND", "No such purchase"));
-  }
-
   @GetMapping("/tickets")
   List<TicketView> tickets(Buyer buyer) {
     return queries.tickets(buyer.id());
-  }
-
-  private static <T> ResponseEntity<T> respond(Outcome<T> outcome) {
-    return outcome.replayed()
-        ? ResponseEntity.ok().header(REPLAY_HEADER, "true").body(outcome.body())
-        : ResponseEntity.status(HttpStatus.CREATED).body(outcome.body());
   }
 }

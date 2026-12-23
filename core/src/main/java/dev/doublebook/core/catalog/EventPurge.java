@@ -29,9 +29,15 @@ class EventPurge {
             WITH old AS (
               SELECT id FROM event
                WHERE closes_at + make_interval(secs => max_ttl_s + 60) <= db_now()
+                 AND NOT EXISTS (SELECT FROM purchase
+                                  WHERE event_id = event.id
+                                    AND status IN ('PENDING', 'REFUND_PENDING'))
                ORDER BY id
                LIMIT :limit
                  FOR UPDATE SKIP LOCKED
+            ), sales AS (SELECT id FROM purchase WHERE event_id IN (SELECT id FROM old)
+            ), steps AS (DELETE FROM payment_step WHERE purchase_id IN (SELECT id FROM sales)
+            ), payments AS (DELETE FROM payment WHERE purchase_id IN (SELECT id FROM sales)
             ), tickets AS (DELETE FROM ticket WHERE event_id IN (SELECT id FROM old)
             ), purchases AS (DELETE FROM purchase WHERE event_id IN (SELECT id FROM old)
             ), holds AS (DELETE FROM hold WHERE event_id IN (SELECT id FROM old)

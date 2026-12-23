@@ -5,6 +5,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
 
   testImplementation(project(":auditor"))
+  testImplementation(project(":payment-sim"))
   testImplementation("org.springframework.boot:spring-boot-starter-test")
   testImplementation("org.springframework.boot:spring-boot-starter-flyway")
   testImplementation("org.testcontainers:testcontainers-postgresql")

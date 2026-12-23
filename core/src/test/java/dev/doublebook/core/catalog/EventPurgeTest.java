@@ -5,13 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.doublebook.core.IntegrationTest;
 import dev.doublebook.core.api.ApiException;
-import dev.doublebook.core.sale.CheckoutService;
+import dev.doublebook.core.payment.CheckoutService;
 import dev.doublebook.core.sale.HoldService;
 import dev.doublebook.core.sale.SaleViews.HoldView;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /** A sale closes, is deleted as a whole a little later, and the next one opens. */
@@ -39,6 +41,26 @@ class EventPurgeTest extends IntegrationTest {
     assertThat(rowsOf(current)).isEqualTo(before).doesNotContain(0);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"PENDING", "REFUND_PENDING"})
+  void eventIsKeptAsLongAsMoneyIsOnItsWay(String status) {
+    long event = soldAndHeldEvent();
+    closedFor(event, LAST_HOLD_SECONDS + 61);
+    jdbc.sql("UPDATE purchase SET status = :status WHERE event_id = :id")
+        .param("status", status)
+        .param("id", event)
+        .update();
+
+    purge.purge();
+    assertThat(rowsOf(event)).doesNotContain(0);
+
+    jdbc.sql("UPDATE purchase SET status = 'REFUNDED' WHERE event_id = :id")
+        .param("id", event)
+        .update();
+    purge.purge();
+    assertThat(rowsOf(event)).containsOnly(0);
+  }
+
   @Test
   void eventIsKeptAsLongAsAHoldCouldStillBeAlive() {
     long event = soldAndHeldEvent();
@@ -62,7 +84,8 @@ class EventPurgeTest extends IntegrationTest {
         .isInstanceOfSatisfying(
             ApiException.class, e -> assertThat(e.code()).isEqualTo("SALE_CLOSED"));
     assertThat(holds.create(buyer, event, List.of(1), key).replayed()).isTrue();
-    assertThat(checkouts.checkout(buyer, hold.holdId(), key()).body().status()).isEqualTo("PAID");
+    assertThat(checkouts.checkout(buyer, hold.holdId(), "ok", key()).body().status())
+        .isEqualTo("PAID");
   }
 
   @Test
@@ -114,7 +137,7 @@ class EventPurgeTest extends IntegrationTest {
     long event = catalog.createEvent("purge", Catalog.Layout.single(4), 60, 5000);
     UUID buyer = newBuyer();
     HoldView sold = holds.create(buyer, event, List.of(1, 2), key()).body();
-    checkouts.checkout(buyer, sold.holdId(), key());
+    checkouts.checkout(buyer, sold.holdId(), "ok", key());
     holds.create(newBuyer(), event, List.of(3), key());
     return event;
   }

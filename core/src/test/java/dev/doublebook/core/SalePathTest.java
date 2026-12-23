@@ -6,11 +6,11 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import dev.doublebook.core.api.ApiException;
 import dev.doublebook.core.catalog.Catalog;
-import dev.doublebook.core.sale.CheckoutService;
+import dev.doublebook.core.payment.CheckoutService;
+import dev.doublebook.core.payment.PurchaseView;
 import dev.doublebook.core.sale.HoldService;
 import dev.doublebook.core.sale.SaleViews.HoldView;
 import dev.doublebook.core.sale.SaleViews.Outcome;
-import dev.doublebook.core.sale.SaleViews.PurchaseView;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -50,7 +50,9 @@ class SalePathTest extends IntegrationTest {
 
     assertThat(winners).hasSize(1);
     PurchaseView purchase =
-        checkouts.checkout(buyerOf(winners.getFirst()), winners.getFirst().holdId(), key()).body();
+        checkouts
+            .checkout(buyerOf(winners.getFirst()), winners.getFirst().holdId(), "ok", key())
+            .body();
     assertThat(purchase.status()).isEqualTo("PAID");
     assertThat(validTickets(event, 1)).isEqualTo(1);
   }
@@ -130,7 +132,7 @@ class SalePathTest extends IntegrationTest {
     UUID thief = newBuyer();
     HoldView hold = holds.create(owner, event, List.of(1), key()).body();
 
-    assertThatThrownBy(() -> checkouts.checkout(thief, hold.holdId(), key()))
+    assertThatThrownBy(() -> checkouts.checkout(thief, hold.holdId(), "ok", key()))
         .isInstanceOfSatisfying(
             ApiException.class, e -> assertThat(e.code()).isEqualTo("HOLD_NOT_FOUND"));
     assertThatThrownBy(() -> holds.release(thief, hold.holdId()))
@@ -144,9 +146,9 @@ class SalePathTest extends IntegrationTest {
     long event = catalog.createEvent("twice", Catalog.Layout.single(4), 60, 5000);
     UUID buyer = newBuyer();
     HoldView hold = holds.create(buyer, event, List.of(1), key()).body();
-    checkouts.checkout(buyer, hold.holdId(), key());
+    checkouts.checkout(buyer, hold.holdId(), "ok", key());
 
-    assertThatThrownBy(() -> checkouts.checkout(buyer, hold.holdId(), key()))
+    assertThatThrownBy(() -> checkouts.checkout(buyer, hold.holdId(), "ok", key()))
         .isInstanceOfSatisfying(
             ApiException.class, e -> assertThat(e.code()).isEqualTo("HOLD_CHECKED_OUT"));
     assertThat(validTickets(event, 1)).isEqualTo(1);
@@ -209,10 +211,11 @@ class SalePathTest extends IntegrationTest {
     expire(stale);
     HoldView fresh = holds.create(second, event, List.of(1), key()).body();
 
-    assertThatThrownBy(() -> checkouts.checkout(first, stale.holdId(), key()))
+    assertThatThrownBy(() -> checkouts.checkout(first, stale.holdId(), "ok", key()))
         .isInstanceOfSatisfying(
             ApiException.class, e -> assertThat(e.code()).isEqualTo("HOLD_LOST"));
-    assertThat(checkouts.checkout(second, fresh.holdId(), key()).body().status()).isEqualTo("PAID");
+    assertThat(checkouts.checkout(second, fresh.holdId(), "ok", key()).body().status())
+        .isEqualTo("PAID");
     assertThat(validTickets(event, 1)).isEqualTo(1);
   }
 

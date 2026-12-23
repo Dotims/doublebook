@@ -111,8 +111,8 @@ final class Rig implements AutoCloseable {
     admin
         .sql(
             """
-            TRUNCATE event, seat, buyer, hold, purchase, ticket, idempotency, domain_event,
-                     bench_claim
+            TRUNCATE event, seat, buyer, hold, purchase, payment, payment_step, ticket,
+                     idempotency, domain_event, bench_claim
             """)
         .update();
     gate.clear();
@@ -192,6 +192,9 @@ final class Rig implements AutoCloseable {
       "--spring.datasource.password=" + CORE_PASSWORD,
       "--spring.datasource.hikari.maximum-pool-size=" + POOL,
       "--doublebook.token-secret=" + random(),
+      "--doublebook.payments.provider-key=" + random(),
+      "--doublebook.payments.webhook-secret=" + random(),
+      "--doublebook.payments.poll-interval=1h",
       "--doublebook.reaper-interval=1h",
       "--doublebook.purge-interval=1h",
       "--server.port=0",

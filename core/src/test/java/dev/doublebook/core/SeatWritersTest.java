@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-/** Seat rows are created in the catalog, change in 3 guarded writers and end in the purge. */
+/** Seat rows are created in the catalog, change in 4 guarded writers and end in the purge. */
 class SeatWritersTest {
 
   private static final Pattern WRITES_SEAT =
@@ -35,6 +35,7 @@ class SeatWritersTest {
             "Catalog.java",
             "EventPurge.java",
             "GuardedSeatClaimer.java",
+            "GuardedSeatExtender.java",
             "GuardedSeatSeller.java",
             "SeatFreer.java");
   }

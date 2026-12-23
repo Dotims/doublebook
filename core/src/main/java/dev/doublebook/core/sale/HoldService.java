@@ -93,7 +93,7 @@ public class HoldService {
                  WHERE e.id = :eventId
                 ON CONFLICT (event_id, buyer_id) WHERE status = 'ACTIVE' DO NOTHING
                 RETURNING id, event_id, seat_nos, status, expires_at,
-                          created_at AS server_time
+                          created_at AS server_time, NULL::uuid AS purchase_id
                 """)
             .param("buyerId", buyerId)
             .param("seats", seats)
@@ -104,6 +104,7 @@ public class HoldService {
                 new ApiException(
                     HttpStatus.CONFLICT, "HOLD_LIMIT", "You already hold seats for this event"));
     Phases.mark("write");
+    requireNoCooldown(buyerId, hold);
 
     List<Integer> claimed = claimer.claim(eventId, seats, hold.holdId(), buyerId, hold.expiresAt());
     if (claimed.size() != seats.size()) {
@@ -113,6 +114,37 @@ public class HoldService {
     }
     idempotency.complete(buyerId, key, hold.holdId());
     return new Outcome<>(hold, false);
+  }
+
+  /**
+   * Otherwise a script could keep a seat for good. This runs after the insert above, which only
+   * succeeds once the last hold of this buyer has ended, so it cannot miss that one.
+   */
+  private void requireNoCooldown(UUID buyerId, HoldView hold) {
+    jdbc.sql(
+            """
+            SELECT CAST(ceil(extract(epoch FROM max(old.expires_at) - max(new.created_at))
+                             + max(e.cool_ttl_s)) AS int)
+              FROM hold new
+              JOIN event e ON e.id = new.event_id
+              JOIN hold old ON old.buyer_id = :buyerId AND old.event_id = new.event_id
+                           AND old.status = 'EXPIRED' AND old.seat_nos && new.seat_nos
+                           AND old.expires_at
+                                 > new.created_at - make_interval(secs => e.cool_ttl_s)
+             WHERE new.id = :holdId
+            HAVING count(*) > 0
+            """)
+        .param("buyerId", buyerId)
+        .param("holdId", hold.holdId())
+        .query(Integer.class)
+        .optional()
+        .ifPresent(wait -> {
+          throw new ApiException(
+              HttpStatus.CONFLICT,
+              "COOLDOWN",
+              "Your last hold on these seats has just expired, so others go first",
+              Map.of("retryAfterSeconds", wait));
+        });
   }
 
   /**
@@ -132,16 +164,34 @@ public class HoldService {
       int ended =
           jdbc.sql(
                   """
-                  UPDATE hold SET status = 'RELEASED', ended_at = db_now()
+                  UPDATE hold SET status = 'RELEASED', ended_at = t.now
+                    FROM (SELECT db_now() AS now) t
                    WHERE id = :holdId AND buyer_id = :buyerId AND status = 'ACTIVE'
+                     AND NOT extended AND expires_at > t.now
                   """)
               .param("holdId", holdId)
               .param("buyerId", buyerId)
               .update();
       if (ended == 0) {
-        throw new ApiException(HttpStatus.NOT_FOUND, "HOLD_NOT_FOUND", "No such live hold");
+        throw isCheckedOut(buyerId, holdId)
+            ? new ApiException(
+                HttpStatus.CONFLICT, "HOLD_CHECKED_OUT", "The payment is already on its way")
+            : new ApiException(HttpStatus.NOT_FOUND, "HOLD_NOT_FOUND", "No such live hold");
       }
-      freer.free(holdId, buyerId, "RELEASED");
+      freer.free(holdId, "RELEASED");
     });
+  }
+
+  private boolean isCheckedOut(UUID buyerId, UUID holdId) {
+    return jdbc.sql(
+            """
+            SELECT EXISTS (SELECT 1 FROM hold
+                            WHERE id = :holdId AND buyer_id = :buyerId AND status = 'ACTIVE'
+                              AND extended)
+            """)
+        .param("holdId", holdId)
+        .param("buyerId", buyerId)
+        .query(Boolean.class)
+        .single();
   }
 }

@@ -58,11 +58,15 @@ class ApiContractTest extends IntegrationTest {
 
     Reply hold = call("POST", holdsOf(event), token, key(), "{\"seats\":[2]}");
     String holdId = hold.body().path("holdId").asString();
-    Reply purchase = call("POST", "/api/v1/holds/" + holdId + "/checkout", token, key(), null);
+    Reply purchase =
+        call("POST", "/api/v1/holds/" + holdId + "/checkout", token, key(), "{\"card\":\"ok\"}");
     Reply seats = call("GET", "/api/v1/events/" + event + "/seats", null, null, null);
     Reply tickets = call("GET", "/api/v1/tickets", token, null, null);
+    Reply holdAgain = call("GET", "/api/v1/holds/" + holdId, token, null, null);
 
     assertThat(hold.status()).isEqualTo(201);
+    assertThat(hold.body().path("purchaseId").isNull()).isTrue();
+    assertThat(holdAgain.body().path("purchaseId")).isEqualTo(purchase.body().path("purchaseId"));
     assertThat(hold.headers().firstValue("Idempotent-Replay")).isEmpty();
     assertThat(purchase.status()).isEqualTo(201);
     assertThat(purchase.body().path("status").asString()).isEqualTo("PAID");
@@ -169,9 +173,9 @@ class ApiContractTest extends IntegrationTest {
     long full =
         jdbc.sql(
                 """
-                INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s, arena,
-                                   closes_at)
-                VALUES ('Arena', 50000, 60, 90, 150, true, db_now())
+                INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s, cool_ttl_s,
+                                   arena, closes_at)
+                VALUES ('Arena', 50000, 60, 90, 150, 30, true, db_now())
                 RETURNING id
                 """)
             .query(Long.class)
@@ -250,7 +254,9 @@ class ApiContractTest extends IntegrationTest {
         .isEqualTo("404 SEAT_NOT_FOUND");
     assertThat(call("POST", holdsOf(999_999), other, key(), "{\"seats\":[1]}").code())
         .isEqualTo("404 EVENT_NOT_FOUND");
-    assertThat(call("POST", "/api/v1/holds/" + holdId + "/checkout", other, key(), null).code())
+    assertThat(
+            call("POST", "/api/v1/holds/" + holdId + "/checkout", other, key(), "{\"card\":\"ok\"}")
+                .code())
         .isEqualTo("404 HOLD_NOT_FOUND");
     assertThat(call("DELETE", "/api/v1/holds/" + holdId, other, null, null).code())
         .isEqualTo("404 HOLD_NOT_FOUND");

@@ -72,9 +72,9 @@ public class Catalog {
     Optional<Long> eventId =
         jdbc.sql(
                 """
-                INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s, arena,
-                                   closes_at)
-                SELECT :name, :seats, :holdTtl, :payTtl, :holdTtl + :payTtl, :arena,
+                INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s, cool_ttl_s,
+                                   arena, closes_at)
+                SELECT :name, :seats, :holdTtl, :payTtl, :holdTtl + :payTtl, :coolTtl, :arena,
                        db_now() + make_interval(secs => :lifetime)
                  WHERE NOT :arena
                     OR :seats + (SELECT COALESCE(sum(seat_count), 0) FROM event WHERE arena)
@@ -85,6 +85,7 @@ public class Catalog {
             .param("seats", layout.seats())
             .param("holdTtl", holdTtlSeconds)
             .param("payTtl", Math.max(1, holdTtlSeconds * 3 / 2))
+            .param("coolTtl", Math.max(1, holdTtlSeconds / 2))
             .param("arena", arena)
             .param("lifetime", lifetime.toSeconds())
             .param("arenaLimit", properties.arenaSeatLimit())

@@ -34,11 +34,11 @@ class HoldReaper {
             .query(UUID.class)
             .list();
     // One transaction per hold keeps every transaction's seat locks in ascending order.
-    expired.forEach(this::expire);
+    expired.forEach(hold -> tx.executeWithoutResult(status -> expire(hold)));
   }
 
   private void expire(UUID holdId) {
-    tx.executeWithoutResult(status ->
+    int ended =
         jdbc.sql(
                 """
                 UPDATE hold SET status = 'EXPIRED', ended_at = db_now()
@@ -46,11 +46,11 @@ class HoldReaper {
                               WHERE id = :holdId AND status = 'ACTIVE'
                                 AND expires_at <= db_now()
                                 FOR UPDATE SKIP LOCKED)
-                RETURNING buyer_id
                 """)
             .param("holdId", holdId)
-            .query(UUID.class)
-            .optional()
-            .ifPresent(buyerId -> freer.free(holdId, buyerId, "EXPIRED")));
+            .update();
+    if (ended == 1) {
+      freer.free(holdId, "EXPIRED");
+    }
   }
 }

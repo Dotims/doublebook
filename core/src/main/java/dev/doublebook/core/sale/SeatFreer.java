@@ -5,7 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 @Component
-class SeatFreer {
+public class SeatFreer {
 
   private final JdbcClient jdbc;
 
@@ -13,8 +13,11 @@ class SeatFreer {
     this.jdbc = jdbc;
   }
 
-  /** Runs inside the caller's transaction. Seats the hold no longer owns are left alone. */
-  int free(UUID holdId, UUID buyerId, String reason) {
+  /**
+   * Runs inside the caller's transaction, after the hold has ended. Seats the hold no longer owns
+   * are left alone.
+   */
+  public int free(UUID holdId, String reason) {
     jdbc.sql("SELECT seat_no FROM seat WHERE hold_id = :holdId ORDER BY seat_no FOR UPDATE")
         .param("holdId", holdId)
         .query(Integer.class)
@@ -29,15 +32,14 @@ class SeatFreer {
               RETURNING event_id, seat_no, version
             ), logged AS (
               INSERT INTO domain_event
-                     (type, event_id, seat_no, seat_version, hold_id, buyer_id, data)
-              SELECT 'SEAT_FREED', event_id, seat_no, version, :holdId, :buyerId,
+                     (type, event_id, seat_no, seat_version, hold_id, buyer_id, occurred_at, data)
+              SELECT 'SEAT_FREED', f.event_id, f.seat_no, f.version, h.id, h.buyer_id, h.ended_at,
                      jsonb_build_object('reason', CAST(:reason AS text))
-                FROM freed
+                FROM freed f JOIN hold h ON h.id = :holdId
             )
             SELECT count(*) FROM freed
             """)
         .param("holdId", holdId)
-        .param("buyerId", buyerId)
         .param("reason", reason)
         .query(Integer.class)
         .single();

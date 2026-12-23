@@ -41,6 +41,16 @@ doublebook:
   arena-seat-limit: 50000
   reaper-interval: 1s
   purge-interval: 1m
+  payments:
+    provider-url: http://localhost:18083
+    provider-key: ${PAYMENTS_KEY}
+    webhook-secret: ${PAYMENTS_WEBHOOK_SECRET}
+    timeout: 3s
+    parallel: 16
+    lease: 15s
+    poll-interval: 200ms
+    longest-pause: 10s
+    give-up-after: 1m
   outbox:
     partitions: 6
     retention: 2d

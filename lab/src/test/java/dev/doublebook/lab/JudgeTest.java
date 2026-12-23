@@ -6,7 +6,7 @@ import dev.doublebook.auditor.Auditor;
 import dev.doublebook.auditor.Finding;
 import dev.doublebook.core.api.ApiException;
 import dev.doublebook.core.catalog.Catalog;
-import dev.doublebook.core.sale.CheckoutService;
+import dev.doublebook.core.payment.CheckoutService;
 import dev.doublebook.core.sale.HoldService;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -121,7 +121,7 @@ class JudgeTest {
               start.await();
               try {
                 UUID hold = holds.create(buyer, event, List.of(1), key()).body().holdId();
-                checkouts.checkout(buyer, hold, key());
+                checkouts.checkout(buyer, hold, "ok", key());
                 return true;
               } catch (ApiException e) {
                 return false;
