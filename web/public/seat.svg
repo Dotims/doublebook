@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>doublebook</title>
+  <rect x="2" y="2" width="19" height="19" rx="4.5" fill="#4468e0" />
+  <rect x="11" y="11" width="19" height="19" rx="4.5" fill="#4468e0" />
+  <path d="M11 15.5a4.5 4.5 0 0 1 4.5-4.5H21v5.5a4.5 4.5 0 0 1-4.5 4.5H11z" fill="#d3006c" />
+</svg>

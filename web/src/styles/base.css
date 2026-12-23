@@ -1,0 +1,260 @@
+@import "@fontsource-variable/archivo/wdth.css";
+
+/* Registered, so a canvas can read the colour that light-dark() has chosen. */
+@property --ground {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+@property --hall {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #eef1f8;
+}
+@property --line {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d5dbea;
+}
+@property --ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #141a3d;
+}
+@property --muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #5a6288;
+}
+@property --free {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4468e0;
+}
+@property --held {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c98100;
+}
+@property --you {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d3006c;
+}
+@property --on-you {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+@property --sold {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8a91aa;
+}
+@property --lane {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #929cc0;
+}
+
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#ffffff, #151a45);
+  --hall: light-dark(#eef1f8, #1d2358);
+  --line: light-dark(#d5dbea, #343c7a);
+  --ink: light-dark(#141a3d, #edeffc);
+  --muted: light-dark(#5a6288, #a7afd8);
+  /* A colour always means the same: a free seat, somebody deciding, you. */
+  --free: light-dark(#4468e0, #6b88f2);
+  --held: light-dark(#c98100, #cf8b00);
+  --you: light-dark(#d3006c, #ee4a93);
+  --on-you: light-dark(#ffffff, #10142f);
+  --sold: light-dark(#8a91aa, #656b82);
+  --lane: light-dark(#929cc0, #6b76b3);
+  --broken: light-dark(#a80014, #ff8a80);
+
+  --out: cubic-bezier(0.23, 1, 0.32, 1);
+  --in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+  --page: 75rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scrollbar-gutter: stable;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "Archivo Variable", system-ui, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ol,
+ul,
+figure,
+pre {
+  margin: 0;
+  padding: 0;
+}
+
+ol,
+ul {
+  list-style: none;
+}
+
+h1,
+h2,
+.big {
+  font-stretch: 68%;
+  font-weight: 800;
+  line-height: 0.95;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(3rem, 1.6rem + 6.2vw, 6rem);
+}
+
+h2 {
+  font-size: clamp(2rem, 1.4rem + 2.4vw, 3.25rem);
+}
+
+.big {
+  font-size: clamp(3rem, 2.4rem + 2.4vw, 4.5rem);
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--lane);
+  text-underline-offset: 0.2em;
+  transition: text-decoration-color 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  a:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3.25rem;
+  padding: 0 1.5rem;
+  border: 0;
+  border-radius: 10px;
+  background: var(--you);
+  color: var(--on-you);
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--out),
+    opacity 160ms ease,
+    background-color 160ms ease;
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.button.quiet {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .button.quiet:hover:not(:disabled) {
+    background: var(--hall);
+  }
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 0.7rem 1.5rem 0.7rem 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+thead th {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+tbody th {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.wrap {
+  width: min(100% - 2 * var(--gutter), var(--page));
+  margin-inline: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: it has to win over every animation */
+    animation-duration: 1ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: it has to win over every transition */
+    transition-duration: 1ms !important;
+  }
+}

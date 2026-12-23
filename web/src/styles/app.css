@@ -1,0 +1,91 @@
+.top {
+  display: flex;
+  align-items: center;
+  gap: clamp(0.75rem, 3vw, 2rem);
+  padding-block: 1rem;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-right: auto;
+  font-size: 1.25rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.brand img {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.top nav {
+  display: flex;
+  gap: clamp(0.8rem, 3vw, 1.5rem);
+  white-space: nowrap;
+}
+
+/* The logo alone has to do on the narrowest phones. */
+@media (max-width: 23rem) {
+  .brand {
+    font-size: 0;
+  }
+}
+
+.top nav a {
+  padding-block: 0.6rem;
+  text-decoration: none;
+}
+
+.top nav a[aria-current="page"] {
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 var(--ink);
+}
+
+.theme {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin-right: -0.7rem;
+  padding: 0.6rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transition: transform 160ms var(--out);
+}
+
+.theme:active {
+  transform: scale(0.94);
+}
+
+.theme svg {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.skip {
+  position: absolute;
+  left: var(--gutter);
+  top: -4rem;
+  z-index: 10;
+  padding: 0.75rem 1rem;
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.skip:focus {
+  top: 0.5rem;
+}
+
+.foot {
+  margin-top: clamp(4rem, 3rem + 4vw, 6rem);
+  padding-block: 2rem 3rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.foot p {
+  max-width: 70ch;
+}
