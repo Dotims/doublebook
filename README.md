@@ -26,7 +26,7 @@ auditor        0 new violations after 1353 attempts (events checked: 86, last ch
 
 Each line is one scenario and what the API let through. The last line is the auditor's verdict. The kit waits until the auditor has completed 2 more checks, so at least 1 of them started after the last attack request. `make down` stops the stack and deletes its data.
 
-The kit attacks `localhost` only. It refuses any other host unless you set `DOUBLEBOOK_I_OWN_THE_TARGET=yes`.
+The kit attacks `localhost` by default. It refuses any host other than localhost and the compose service name `core` unless you set `DOUBLEBOOK_I_OWN_THE_TARGET=yes`.
 
 ## What is promised
 
@@ -93,6 +93,13 @@ No run so far has broken an invariant in the real core. When one does, its repor
 - A buyer whose hold has expired cannot start a new hold for that event until the cleanup job has marked the old one, which it does every second. Other buyers are not affected and can take the seats from the deadline on.
 - One person can open many sessions and hold many seats until the holds expire. Limits per address will slow this down without preventing it.
 - Flyway 12.11 warns that PostgreSQL 19 is newer than the versions it was verified with. The migrations run, and the tests use the same version.
+
+An independent review on 2026-12-23 found no way to sell a seat twice. It did find these gaps in the judge and in the attack kit, which are still open:
+
+- A transaction left open in the database stops the auditor from reading new events. Today it does not report itself blind in that case, so its checks look fresh while nothing new is being judged.
+- The auditor counts a violation once per check and seat. A second, unrelated break of the same check on the same seat is not counted.
+- The auditor keeps its position in memory and reads the whole event table again when it starts.
+- The attack kit can print `held` for a scenario in which the core answered with errors: `sweep` passes when nothing was sold, and a 5xx answer counts like a lost race.
 
 ## More
 
