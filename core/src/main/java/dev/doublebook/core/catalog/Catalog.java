@@ -39,11 +39,12 @@ public class Catalog {
     long eventId =
         jdbc.sql(
                 """
-                INSERT INTO event (name, hold_ttl_s, pay_ttl_s, max_ttl_s)
-                VALUES (:name, :holdTtl, :payTtl, :holdTtl + :payTtl)
+                INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s)
+                VALUES (:name, :seats, :holdTtl, :payTtl, :holdTtl + :payTtl)
                 RETURNING id
                 """)
             .param("name", name)
+            .param("seats", layout.seats())
             .param("holdTtl", holdTtlSeconds)
             .param("payTtl", Math.max(1, holdTtlSeconds * 3 / 2))
             .query(Long.class)
@@ -98,8 +99,7 @@ public class Catalog {
   private static final String EVENT_SQL =
       """
       SELECT e.id, e.name, e.hold_ttl_s AS hold_ttl_seconds, e.pay_ttl_s AS pay_ttl_seconds,
-             e.max_ttl_s AS max_ttl_seconds,
-             (SELECT count(*) FROM seat s WHERE s.event_id = e.id)::int AS seats
+             e.max_ttl_s AS max_ttl_seconds, e.seat_count AS seats
         FROM event e
       """;
 }
