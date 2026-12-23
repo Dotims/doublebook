@@ -72,6 +72,15 @@ class ProxyController {
       Problems.write(response, HttpStatus.NOT_FOUND, "NOT_FOUND", "No such address");
       return;
     }
+    boolean write = WRITES.contains(request.getMethod());
+    if (write && !wireLog.isOpen()) {
+      Problems.write(
+          response,
+          HttpStatus.SERVICE_UNAVAILABLE,
+          "NOT_READY",
+          "The sale is starting and takes no requests yet. Try again in a moment");
+      return;
+    }
     byte[] body = request.getInputStream().readNBytes(properties.maxBodyBytes() + 1);
     if (body.length > properties.maxBodyBytes()) {
       Problems.write(
@@ -104,7 +113,7 @@ class ProxyController {
       Thread.currentThread().interrupt();
       answer = null;
     }
-    if (WRITES.contains(request.getMethod())) {
+    if (write) {
       wireLog.record(
           at,
           (System.nanoTime() - start) / 1000,

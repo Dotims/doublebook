@@ -2,23 +2,19 @@ package dev.doublebook.edge.proxy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.dockerjava.api.DockerClient;
 import dev.doublebook.edge.EdgeTest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.common.serialization.ByteArrayDeserializer;
-import org.apache.kafka.common.serialization.StringDeserializer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.json.JsonMapper;
@@ -121,25 +117,47 @@ class ProxyTest extends EdgeTest {
     assertThat(CORE_SAW).isEmpty();
   }
 
-  @Test
-  void pausedBrokerDelaysTheLogAndNotTheVisitor() throws Exception {
-    String key = UUID.randomUUID().toString();
+  private enum Outage {
+    FROZEN,
+    RESTARTED
+  }
+
+  @ParameterizedTest
+  @EnumSource
+  void outageOfTheBrokerDelaysTheLogAndNotTheVisitor(Outage outage) throws Exception {
+    DockerClient docker = KAFKA.getDockerClient();
+    String broker = KAFKA.getContainerId();
     CORE_ANSWERS.put(HOLDS, json(201, "{\"holdId\":\"h\"}"));
-    KAFKA.getDockerClient().pauseContainerCmd(KAFKA.getContainerId()).exec();
-    long start = System.nanoTime();
+    List<String> keys = Stream.generate(() -> UUID.randomUUID().toString()).limit(20).toList();
+
+    switch (outage) {
+      case FROZEN -> docker.pauseContainerCmd(broker).exec();
+      case RESTARTED -> docker.stopContainerCmd(broker).exec();
+    }
     try {
-      HttpResponse<String> answer =
-          send(
-              request(HOLDS)
-                  .header("Idempotency-Key", key)
-                  .POST(BodyPublishers.ofString("{\"seats\":[1]}")));
-      assertThat(answer.statusCode()).isEqualTo(201);
-      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+      for (String key : keys) {
+        long start = System.nanoTime();
+        HttpResponse<String> answer =
+            send(
+                request(HOLDS)
+                    .header("Idempotency-Key", key)
+                    .POST(BodyPublishers.ofString("{\"seats\":[1]}")));
+        assertThat(answer.statusCode()).isEqualTo(201);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+        Thread.sleep(100);
+      }
     } finally {
-      KAFKA.getDockerClient().unpauseContainerCmd(KAFKA.getContainerId()).exec();
+      switch (outage) {
+        case FROZEN -> docker.unpauseContainerCmd(broker).exec();
+        case RESTARTED -> docker.startContainerCmd(broker).exec();
+      }
     }
 
-    assertThat(read(key).getLast().status()).isEqualTo(201);
+    assertThat(
+            new WireLogReader(KAFKA.getBootstrapServers(), json)
+                .attemptsUntil(all -> all.stream().map(Attempt::key).toList().containsAll(keys)))
+        .extracting(Attempt::key)
+        .containsAll(keys);
   }
 
   /** The core could read these bodies, and the wire log would keep only garbage of them. */
@@ -177,28 +195,14 @@ class ProxyTest extends EdgeTest {
     assertThat(CORE_SAW).isEmpty();
   }
 
-  /** Everything in the log up to the attempt with this key, in the order of the sequence. */
+  /** Everything in the log up to the attempt with this key, in the order of its numbers. */
   private List<Attempt> read(String key) {
-    List<Attempt> found = new ArrayList<>();
-    try (KafkaConsumer<String, byte[]> consumer =
-        new KafkaConsumer<>(
-            Map.of(
-                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
-                ConsumerConfig.GROUP_ID_CONFIG, UUID.randomUUID().toString(),
-                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"),
-            new StringDeserializer(),
-            new ByteArrayDeserializer())) {
-      consumer.subscribe(List.of(WireLog.TOPIC));
-      Instant giveUp = Instant.now().plusSeconds(30);
-      while (found.stream().noneMatch(a -> key.equals(a.key())) && Instant.now().isBefore(giveUp)) {
-        consumer
-            .poll(Duration.ofMillis(200))
-            .forEach(record -> found.add(json.readValue(record.value(), Attempt.class)));
-      }
-    }
-    long last = found.stream().filter(a -> key.equals(a.key())).findFirst().orElseThrow().seq();
+    List<Attempt> found =
+        new WireLogReader(KAFKA.getBootstrapServers(), json)
+            .attemptsUntil(attempts -> attempts.stream().anyMatch(a -> key.equals(a.key())));
+    Attempt last = found.stream().filter(a -> key.equals(a.key())).findFirst().orElseThrow();
     return found.stream()
-        .filter(a -> a.seq() <= last)
+        .filter(a -> a.edge().equals(last.edge()) && a.seq() <= last.seq())
         .sorted(Comparator.comparingLong(Attempt::seq))
         .toList();
   }
