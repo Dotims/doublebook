@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Hold, Ticket } from "../lib/api";
+import type { Hold, Purchase } from "../lib/api";
 import { money, plural } from "../lib/format";
 import type { Hall, Section } from "./hall";
 import { seatName, seatNames } from "./names";
+import { CARDS, type Card } from "./purchase";
 
 export const MOST_SEATS = 4;
 
@@ -10,8 +11,8 @@ export const MOST_SEATS = 4;
 export type Step =
   | { name: "choosing" }
   | { name: "asking" }
-  | { name: "held"; hold: Hold; deadline: number; paying: boolean }
-  | { name: "paid"; tickets: Ticket[]; amountCents: number };
+  | { name: "held"; hold: Hold; deadline: number }
+  | { name: "paying"; hold: Hold; purchase: Purchase | null };
 
 /** The stage of the hall, where the purchase takes place. */
 export function Stage(props: {
@@ -152,34 +153,46 @@ export function Basket(props: {
 export function Held(props: {
   step: Extract<Step, { name: "held" }>;
   hall: Hall;
-  onPay: () => void;
+  onPay: (card: Card) => void;
   onLetGo: () => void;
   onExpired: () => void;
 }) {
-  const { hold, deadline, paying } = props.step;
+  const { hold, deadline } = props.step;
   const [since] = useState(() => performance.now());
+  const [card, setCard] = useState<Card>("ok");
   const total = hold.seats.reduce((sum, n) => sum + props.hall.place(n).section.priceCents, 0);
   const pay = () => {
     // The second half of a double click on "Hold" must not buy anything.
-    if (performance.now() - since > 500) props.onPay();
+    if (performance.now() - since > 500) props.onPay(card);
   };
   return (
     <div className="held">
-      <Countdown deadline={deadline} onEnd={paying ? undefined : props.onExpired} />
+      <Countdown deadline={deadline} onEnd={props.onExpired} />
       <p>{seatNames(props.hall, hold.seats)}</p>
+      <label>
+        The payment provider
+        <select value={card} onChange={(event) => setCard(event.target.value as Card)}>
+          {Object.entries(CARDS).map(([name, behaviour]) => (
+            <option key={name} value={name}>
+              {behaviour}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="held-buttons">
-        <button type="button" className="button" disabled={paying} onClick={pay}>
-          {paying ? "Paying" : `Pay ${money(total)}`}
+        <button type="button" className="button" onClick={pay}>
+          Pay {money(total)}
         </button>
-        <button type="button" className="button quiet" disabled={paying} onClick={props.onLetGo}>
+        <button type="button" className="button quiet" onClick={props.onLetGo}>
           Let {hold.seats.length === 1 ? "it" : "them"} go
         </button>
       </div>
+      <p className="muted">Nobody is charged. This provider is made up, and it can misbehave.</p>
     </div>
   );
 }
 
-function Countdown({ deadline, onEnd }: { deadline: number; onEnd?: () => void }) {
+function Countdown({ deadline, onEnd }: { deadline: number; onEnd: () => void }) {
   const [left, setLeft] = useState(() => deadline - performance.now());
   const [total] = useState(() => Math.max(1, deadline - performance.now()));
   useEffect(() => {
@@ -188,7 +201,7 @@ function Countdown({ deadline, onEnd }: { deadline: number; onEnd?: () => void }
   }, [deadline]);
   const ended = left <= 0;
   useEffect(() => {
-    if (ended) onEnd?.();
+    if (ended) onEnd();
   }, [ended, onEnd]);
   const seconds = Math.max(0, Math.ceil(left / 1000));
   return (
@@ -202,35 +215,6 @@ function Countdown({ deadline, onEnd }: { deadline: number; onEnd?: () => void }
       <div className="countdown-bar" aria-hidden="true">
         <div style={{ transform: `scaleX(${Math.max(0, Math.min(1, left / total))})` }} />
       </div>
-    </div>
-  );
-}
-
-export function Paid(props: {
-  step: Extract<Step, { name: "paid" }>;
-  hall: Hall;
-  onMore: () => void;
-}) {
-  const { tickets, amountCents } = props.step;
-  return (
-    <div className="paid">
-      <p>
-        <strong>Paid {money(amountCents)}.</strong>{" "}
-        {tickets.length === 1 ? "This seat is yours." : "These seats are yours."}
-      </p>
-      <ul>
-        {tickets.map((ticket) => {
-          const { section, row, col } = props.hall.place(ticket.seatNo);
-          return (
-            <li key={ticket.ticketId} className="stub">
-              <span className="big">{section.name}</span> row {row} seat {col}
-            </li>
-          );
-        })}
-      </ul>
-      <button type="button" className="button quiet" onClick={props.onMore}>
-        Buy more seats
-      </button>
     </div>
   );
 }

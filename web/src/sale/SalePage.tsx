@@ -7,16 +7,20 @@ import {
   holdSeats,
   knownVisitor,
   layout,
+  type Purchase,
+  purchase,
   release,
   type Sale,
   sales,
   type Ticket,
   tickets,
 } from "../lib/api";
-import { count } from "../lib/format";
+import { count, plural } from "../lib/format";
 import { Hall, type Section } from "./hall";
 import { seatName, seatNames } from "./names";
-import { Basket, Finder, Held, MOST_SEATS, Paid, Stage, type Step } from "./Panel";
+import { Basket, Finder, Held, MOST_SEATS, Stage, type Step } from "./Panel";
+import { Payment } from "./Payment";
+import { type Card, isOpen, watch } from "./purchase";
 import { SeatMap } from "./SeatMap";
 import { type Counts, follow, Seats } from "./seats";
 import { Tickets } from "./Tickets";
@@ -78,15 +82,21 @@ export function SalePage() {
 const deadlineOf = (hold: Hold) =>
   performance.now() + Date.parse(hold.expiresAt) - Date.parse(hold.serverTime);
 
-const heldStep = (hold: Hold): Step => ({
-  name: "held",
-  hold,
-  deadline: deadlineOf(hold),
-  paying: false,
-});
+const heldStep = (hold: Hold): Step => ({ name: "held", hold, deadline: deadlineOf(hold) });
 
-const messageOf = (e: unknown) =>
-  e instanceof ApiError ? `${e.message}.` : "The sale did not answer. Try again.";
+/** The seats that nobody else can have because of this step. */
+function seatsOf(step: Step): number[] | null {
+  if (step.name === "held") return step.hold.seats;
+  if (step.name !== "paying") return null;
+  return step.purchase === null || isOpen(step.purchase) ? step.hold.seats : null;
+}
+
+function messageOf(e: unknown): string {
+  if (!(e instanceof ApiError)) return "The sale did not answer. Try again.";
+  const wait = e.details.retryAfterSeconds;
+  if (e.code !== "COOLDOWN" || typeof wait !== "number") return `${e.message}.`;
+  return `Your last hold on these seats ran out, so others go first for ${plural(wait, "second")}.`;
+}
 
 function OpenSale({ sale, hall, sections, seats }: Loaded) {
   const [step, setStep] = useState<Step>(CHOOSING);
@@ -100,7 +110,7 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
   const wide = useSyncExternalStore(onWide, isWide);
   const [panelHeight, setPanelHeight] = useState(0);
 
-  const held = step.name === "held" ? step.hold.seats : null;
+  const held = seatsOf(step);
   const own = useMemo(
     () => new Set([...(held ?? []), ...bought.map((ticket) => ticket.seatNo)]),
     [held, bought],
@@ -113,6 +123,28 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
     [wide, panelHeight],
   );
 
+  /** Shows the latest state of a purchase. When it is over, the hold is history. */
+  const settle = useCallback((hold: Hold, latest: Purchase) => {
+    setStep({ name: "paying", hold, purchase: latest });
+    if (isOpen(latest)) return;
+    sessionStorage.removeItem(HOLD);
+    setBought((before) => [
+      ...before.filter((old) => !latest.tickets.some((t) => t.ticketId === old.ticketId)),
+      ...latest.tickets,
+    ]);
+  }, []);
+
+  /** Goes on where this visitor was, for example after the page was loaded again. */
+  const resume = useCallback(
+    async (holdId: string) => {
+      const hold = await currentHold(holdId);
+      if (hold.eventId !== sale.id) return;
+      if (hold.purchaseId) settle(hold, await purchase(hold.purchaseId));
+      else if (hold.status === "ACTIVE") setStep(heldStep(hold));
+    },
+    [sale.id, settle],
+  );
+
   useEffect(() => {
     if (!knownVisitor()) return;
     tickets()
@@ -120,12 +152,22 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
       .catch(() => {});
     const unfinished = sessionStorage.getItem(HOLD);
     if (!unfinished) return;
-    currentHold(unfinished)
-      .then((hold) => {
-        if (hold.status === "ACTIVE" && hold.eventId === sale.id) setStep(heldStep(hold));
-      })
-      .catch(() => sessionStorage.removeItem(HOLD));
-  }, [sale.id]);
+    resume(unfinished).catch((e) => {
+      if (e instanceof ApiError && e.status === 404) sessionStorage.removeItem(HOLD);
+    });
+  }, [sale.id, resume]);
+
+  const watched = step.name === "paying" && step.purchase ? step.purchase.purchaseId : null;
+  const paidHold = step.name === "paying" ? step.hold : null;
+  useEffect(() => {
+    if (!watched || !paidHold) return;
+    const abort = new AbortController();
+    const look = () => purchase(watched, abort.signal);
+    (async () => {
+      for await (const latest of watch(look, abort.signal)) settle(paidHold, latest);
+    })();
+    return () => abort.abort();
+  }, [watched, paidHold, settle]);
 
   useEffect(
     () =>
@@ -140,7 +182,7 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
   );
 
   const toggle = (seat: number) => {
-    if (step.name === "paid") setStep(CHOOSING);
+    if (step.name === "paying" && !held) setStep(CHOOSING);
     else if (step.name !== "choosing") return;
     setNotice(null);
     if (chosen.has(seat)) setChosen(without(chosen, [seat]));
@@ -184,20 +226,36 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
     setNotice(text);
   }, []);
 
-  const pay = async (current: Extract<Step, { name: "held" }>) => {
+  const pay = async (current: Extract<Step, { name: "held" }>, card: Card) => {
     setNotice(null);
-    setStep({ ...current, paying: true });
+    setStep({ name: "paying", hold: current.hold, purchase: null });
+    let shown = false;
+    const show = (first: Purchase) => {
+      if (!shown) settle(current.hold, first);
+      shown = true;
+    };
+    // The answer waits for the provider, which may never come. The sale itself may know more.
+    const impatient = setTimeout(async () => {
+      const id = (await currentHold(current.hold.holdId).catch(() => null))?.purchaseId;
+      const early = id && (await purchase(id).catch(() => null));
+      if (early) show(early);
+    }, 500);
     try {
-      const purchase = await checkout(current.hold.holdId);
-      setBought((before) => [...before, ...purchase.tickets]);
-      over({ name: "paid", ...purchase }, null);
+      show(await checkout(current.hold.holdId, card));
     } catch (e) {
-      if (e instanceof ApiError && e.code === "HOLD_EXPIRED") {
+      if (shown) return;
+      const code = e instanceof ApiError ? e.code : null;
+      if (code === "HOLD_LOST") {
         over(CHOOSING, "Your time ran out before the payment. The seats are on sale again.");
+      } else if (code === "HOLD_CHECKED_OUT") {
+        // Paid for in another tab, or the answer got lost on the way.
+        await resume(current.hold.holdId).catch(() => setStep(current));
       } else {
         setStep(current);
         setNotice(messageOf(e));
       }
+    } finally {
+      clearTimeout(impatient);
     }
   };
 
@@ -234,14 +292,19 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
           shown={shown}
         />
         <Stage step={step.name + (chosen.size === 0)} onHeight={setPanelHeight}>
-          {step.name === "paid" && (
-            <Paid step={step} hall={hall} onMore={() => setStep(CHOOSING)} />
+          {step.name === "paying" && (
+            <Payment
+              purchase={step.purchase}
+              seats={step.hold.seats.length}
+              hall={hall}
+              onMore={() => setStep(CHOOSING)}
+            />
           )}
           {step.name === "held" && (
             <Held
               step={step}
               hall={hall}
-              onPay={() => pay(step)}
+              onPay={(card) => pay(step, card)}
               onLetGo={() => letGo(step.hold)}
               onExpired={expired}
             />

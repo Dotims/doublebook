@@ -186,14 +186,17 @@
   gap: 0.75rem;
 }
 
-.finder label {
+.finder label,
+.held label {
   display: grid;
   gap: 0.25rem;
   font-size: 0.9375rem;
   color: var(--muted);
 }
 
-.finder select {
+.finder select,
+.held select {
+  min-width: 0;
   min-height: 2.75rem;
   padding-inline: 0.6rem;
   border: 1.5px solid var(--line);
@@ -268,14 +271,32 @@
   padding-inline: 0.75rem;
 }
 
-.paid {
+.payment {
   display: grid;
   gap: 0.9rem;
 }
 
-.paid ul {
+.payment ul {
   display: grid;
   gap: 0.4rem;
+}
+
+.money-step {
+  display: grid;
+  grid-template-columns: 3.6rem 1fr;
+  align-items: baseline;
+  padding-block: 0.2rem;
+  text-wrap: balance;
+  animation: appear 320ms var(--out);
+}
+
+.money-step span,
+.money-step[data-waiting="true"] {
+  color: var(--muted);
+}
+
+.money-step span {
+  font-size: 0.875rem;
 }
 
 .stub {

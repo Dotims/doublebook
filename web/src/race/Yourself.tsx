@@ -19,8 +19,9 @@ export function Yourself() {
         </p>
         <h3>Fair game</h3>
         <p>
-          Races, replays, altered tokens, odd input, broken connections: anything that could sell a
-          seat twice, take somebody's seat or get a ticket without paying.
+          Races, replays, altered tokens, odd input, broken connections, made-up payment messages:
+          anything that could sell a seat twice, take somebody's seat or get a ticket without
+          paying.
         </p>
         <h3>Out of bounds</h3>
         <p>

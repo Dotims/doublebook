@@ -10,9 +10,20 @@ const OUTCOMES = {
 
 const TRIES: Record<string, string> = {
   "race-one-seat": "50 buyers ask for one seat at once, and the winner pays 3 times",
-  replay: "One request is sent 20 times with the same key, to buy more than once",
+  "multi-seat-overlap": "50 buyers ask for groups of 4 seats that overlap",
+  sweep: "50 buyers fight over 10 seats until none is left",
+  replay: "One request is sent 50 times with the same key, to buy more than once",
+  "connection-abort": "Buyers hang up before the answer comes and ask again",
   "steal-hold": "A stranger's token and 6 altered ones try to use somebody's hold",
-  sweep: "60 buyers fight over 20 seats until none is left",
+  "expired-hold-race": "A buyer pays in the last moment of a hold while others ask for the seat",
+  "rehold-loop": "A buyer tries to keep a seat by holding it again and again",
+  "release-while-paying": "Buyers pay for a seat and give it back in the same moment",
+  "forged-webhook": "50 made-up messages say that a payment has gone through",
+  "duplicate-webhook": "The payment provider reports every payment 5 times at once",
+  "out-of-order-webhooks": "The provider's last message about a good payment says it failed",
+  "late-webhook": "The money comes when the seat belongs to somebody else",
+  underpay: "The provider takes only half of the price",
+  "provider-timeout": "The provider takes the money and does not say so",
 };
 
 export function Bot() {
@@ -22,9 +33,9 @@ export function Bot() {
     <section className="wrap bot">
       <h2>The bot never stops</h2>
       <p className="lead">
-        Between visitors the sale is attacked by its own bot, one attack every 10 seconds. The
-        auditor compares what every buyer was told with the database and looks for a seat with 2
-        owners.
+        The sale is attacked by its own bot around the clock, with 10 seconds between attacks. The
+        auditor compares what every buyer was told with the database and every ticket with the books
+        of the payment provider, and looks for a seat with 2 owners.
       </p>
       <dl className="totals">
         <div>

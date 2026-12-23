@@ -26,6 +26,8 @@ export interface Hold {
   status: string;
   expiresAt: string;
   serverTime: string;
+  /** Null until the hold has been checked out. */
+  purchaseId: string | null;
 }
 
 export interface Ticket {
@@ -37,8 +39,20 @@ export interface Ticket {
 
 export interface Purchase {
   purchaseId: string;
+  status: "PENDING" | "PAID" | "FAILED" | "REFUND_PENDING" | "REFUNDED";
   amountCents: number;
   tickets: Ticket[];
+  history: PaymentStep[];
+}
+
+export interface PaymentStep {
+  at: string;
+  what: string;
+  cents: number | null;
+  /** A provider may report the same thing again and again. */
+  times: number;
+  /** Which request to the provider this is about, counted from 1. Null for everything else. */
+  request: number | null;
 }
 
 export interface AuditStatus {
@@ -176,8 +190,11 @@ export const botReport = (signal?: AbortSignal) => get<BotReport>("/attacks", { 
 export const holdSeats = (sale: number, seats: number[]) =>
   asVisitor((token) => write<Hold>(`/events/${sale}/holds`, { token, body: { seats } }));
 
-export const checkout = (hold: string) =>
-  asVisitor((token) => write<Purchase>(`/holds/${hold}/checkout`, { token }));
+export const checkout = (hold: string, card: string) =>
+  asVisitor((token) => write<Purchase>(`/holds/${hold}/checkout`, { token, body: { card } }));
+
+export const purchase = (id: string, signal?: AbortSignal) =>
+  asVisitor((token) => get<Purchase>(`/purchases/${id}`, { token, signal }));
 
 export const release = (hold: string) =>
   asVisitor((token) => send("DELETE", `/holds/${hold}`, { token }));

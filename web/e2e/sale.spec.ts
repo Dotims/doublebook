@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
 const panel = (page: Page) => page.getByRole("region", { name: "Your seats" });
@@ -25,6 +26,70 @@ test("two seats are held, paid for and kept", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your tickets" })).toBeVisible();
   await expect(page.locator(".ticket")).toHaveCount(2);
+});
+
+async function payOneSeat(page: Page, provider: string) {
+  await findSeats(page, "1");
+  await page.getByRole("button", { name: "Hold 1 seat" }).click();
+  await page.getByLabel("The payment provider").selectOption({ label: provider });
+  await page.waitForTimeout(600);
+  await page.getByRole("button", { name: /^Pay €/ }).click();
+}
+
+const money = (page: Page) => page.getByRole("list", { name: "What happened to the money" });
+
+test("a request that hangs does not keep the visitor waiting", async ({ page }) => {
+  await payOneSeat(page, "takes the money and lets the first request hang");
+  await expect(panel(page).getByText("This seat is yours.")).toBeVisible({ timeout: 2500 });
+  await expect(money(page)).toContainText("Provider's notice: took €");
+  await expect(money(page)).toContainText("Answer to request 2: took €");
+  await expect(money(page)).toContainText("Request 1 got no answer");
+});
+
+test("half of the money buys nothing and goes back", async ({ page }) => {
+  await payOneSeat(page, "takes only half of the money");
+  await expect(panel(page).getByText("Your money went back.")).toBeVisible();
+  await expect(money(page)).toContainText(
+    /(Provider answers|Answer to request \d): took €[\d.]+ of €/,
+  );
+  await expect(money(page)).toContainText(
+    /(Provider answers|Answer to request \d): sent €[\d.]+ back/,
+  );
+
+  await page.getByRole("button", { name: "Choose seats again" }).click();
+  await expect(page.getByRole("button", { name: /^(Find|Hold)/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Your ticket/ })).toHaveCount(0);
+});
+
+test("a payment goes on while the page is loaded again", async ({ page }) => {
+  await payOneSeat(page, "needs 2 seconds");
+  await expect(money(page)).toContainText("Waiting for the provider");
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(panel(page).getByText("This seat is yours.")).toBeVisible();
+  await expect(page.locator(".ticket")).toHaveCount(1);
+});
+
+test("the payment passes the accessibility rules in both themes", async ({ page }) => {
+  const problems = async () => {
+    const found: string[] = [];
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.waitForTimeout(100);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      found.push(...violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`));
+    }
+    return found;
+  };
+  await findSeats(page, "1");
+  await page.getByRole("button", { name: "Hold 1 seat" }).click();
+  await expect(page.getByRole("timer")).toBeVisible();
+  expect(await problems()).toEqual([]);
+
+  await page.getByLabel("The payment provider").selectOption({ label: "declines the card" });
+  await page.getByRole("button", { name: /^Pay €/ }).click();
+  await expect(panel(page).getByText("The payment did not go through.")).toBeVisible();
+  expect(await problems()).toEqual([]);
 });
 
 /** Walks to a seat such as "A row 3 seat 18". The arrow keys start at the best seat of the hall. */
