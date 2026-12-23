@@ -15,7 +15,8 @@ services:
     ports:
       - "127.0.0.1:18432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d doublebook"]
+      # Over TCP: the image's temporary init server answers on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d doublebook"]
       interval: 2s
       timeout: 2s
       retries: 30
