@@ -129,7 +129,7 @@ services:
       interval: 3s
       timeout: 2s
       retries: 40
-    mem_limit: 384m
+    mem_limit: 512m
     cpus: 1.5
 
   # Attacks the edge around the clock and runs the races that visitors ask for.
