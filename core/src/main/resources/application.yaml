@@ -9,6 +9,13 @@ spring:
       constraints:
         read:
           max-document-length: 4096
+    # A request has 1 meaning, or it is refused. The auditor reads the same bodies.
+    read:
+      strict-duplicate-detection: true
+    deserialization:
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
   datasource:
     url: jdbc:postgresql://localhost:18432/doublebook
     username: core_app

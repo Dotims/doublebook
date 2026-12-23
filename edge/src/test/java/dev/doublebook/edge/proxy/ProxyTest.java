@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.doublebook.edge.EdgeTest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -139,6 +140,32 @@ class ProxyTest extends EdgeTest {
     }
 
     assertThat(read(key).getLast().status()).isEqualTo(201);
+  }
+
+  /** The core could read these bodies, and the wire log would keep only garbage of them. */
+  @Test
+  void bodyThatTheLogCannotKeepNeverReachesTheCore() throws Exception {
+    byte[] utf16 = "{\"seats\":[1]}".getBytes(StandardCharsets.UTF_16LE);
+    byte[] notText = {'{', (byte) 0xC3, '}'};
+
+    for (byte[] body : List.of(utf16, notText)) {
+      HttpResponse<String> answer = send(request(HOLDS).POST(BodyPublishers.ofByteArray(body)));
+
+      assertThat(answer.statusCode()).isEqualTo(400);
+      assertThat(answer.body()).contains("NOT_TEXT");
+    }
+    assertThat(CORE_SAW).isEmpty();
+  }
+
+  @Test
+  void visitorCannotChooseTheEncodingInWhichTheCoreReads() throws Exception {
+    send(
+        request(HOLDS)
+            .header("Content-Type", "application/json;charset=IBM037")
+            .POST(BodyPublishers.ofString("{\"seats\":[1]}")));
+
+    assertThat(CORE_SAW.getFirst().headers())
+        .containsEntry("Content-type", List.of("application/json"));
   }
 
   @Test

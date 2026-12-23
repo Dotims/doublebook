@@ -9,6 +9,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -75,11 +78,15 @@ class ProxyController {
           response, HttpStatus.CONTENT_TOO_LARGE, "BODY_TOO_LARGE", "The body is too large");
       return;
     }
+    if (!isText(body)) {
+      Problems.write(response, HttpStatus.BAD_REQUEST, "NOT_TEXT", "The body is not text in UTF-8");
+      return;
+    }
     HttpRequest.Builder forwarded = HttpRequest.newBuilder(target.resolve(path));
     for (String name : REQUEST_HEADERS) {
       String value = request.getHeader(name);
       if (value != null) {
-        forwarded.header(name, value);
+        forwarded.header(name, name.equals("Content-Type") ? withoutParameters(value) : value);
       }
     }
     forwarded
@@ -122,6 +129,23 @@ class ProxyController {
       answer.headers().firstValue(name).ifPresent(value -> response.setHeader(name, value));
     }
     response.getOutputStream().write(answer.body());
+  }
+
+  /** What the wire log keeps has to be what the core reads, so both get UTF-8 or nothing. */
+  private static boolean isText(byte[] body) {
+    try {
+      return StandardCharsets.UTF_8
+          .newDecoder()
+          .decode(ByteBuffer.wrap(body))
+          .chars()
+          .noneMatch(c -> c == 0);
+    } catch (CharacterCodingException e) {
+      return false;
+    }
+  }
+
+  private static String withoutParameters(String contentType) {
+    return contentType.split(";", 2)[0].strip();
   }
 
   private static String bearer(HttpServletRequest request) {

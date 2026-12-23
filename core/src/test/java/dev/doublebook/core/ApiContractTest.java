@@ -13,6 +13,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import tools.jackson.databind.JsonNode;
@@ -135,6 +137,30 @@ class ApiContractTest extends IntegrationTest {
 
     assertThat(call("POST", holdsOf(event), token, key(), body).code())
         .isEqualTo("400 INVALID_REQUEST");
+  }
+
+  /** The auditor reads the same requests. If one had 2 meanings, it could accuse the core. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"seats\":[1],\"seats\":[2]}",
+        "{\"seats\":[1]} {\"seats\":[2]}",
+        "{\"seats\":[\"1\"]}",
+        "{\"seats\":[1.9]}",
+        "{\"seats\":[true]}"
+      })
+  void bodyWithMoreThanOneReadingIsRefused(String body) throws Exception {
+    assertThat(call("POST", holdsOf(arena(4)), session(), key(), body).code())
+        .isEqualTo("400 INVALID_REQUEST");
+  }
+
+  @Test
+  void eventNumberHasOneSpelling() throws Exception {
+    long event = arena(4);
+    String spelledInHex = holdsOf(event).replace("/" + event + "/", "/0x%x/".formatted(event));
+
+    assertThat(call("POST", spelledInHex, session(), key(), "{\"seats\":[1]}").status())
+        .isEqualTo(404);
   }
 
   @Test

@@ -44,7 +44,7 @@ class SaleController {
   record HoldRequest(
       @NotEmpty @Size(max = HoldService.MAX_SEATS_PER_HOLD) List<@NotNull Integer> seats) {}
 
-  @PostMapping("/events/{eventId}/holds")
+  @PostMapping("/events/{eventId:\\d+}/holds")
   ResponseEntity<HoldView> hold(
       Buyer buyer,
       @PathVariable long eventId,

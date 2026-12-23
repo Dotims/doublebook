@@ -35,7 +35,7 @@ class CatalogController {
     return catalog.events();
   }
 
-  @GetMapping("/events/{eventId}")
+  @GetMapping("/events/{eventId:\\d+}")
   Catalog.EventInfo event(@PathVariable long eventId) {
     return catalog
         .event(eventId)
@@ -43,13 +43,13 @@ class CatalogController {
             () -> new ApiException(HttpStatus.NOT_FOUND, "EVENT_NOT_FOUND", "No such event"));
   }
 
-  @GetMapping("/events/{eventId}/seats")
+  @GetMapping("/events/{eventId:\\d+}/seats")
   List<Catalog.SeatInfo> seats(@PathVariable long eventId) {
     event(eventId);
     return catalog.seats(eventId);
   }
 
-  @GetMapping("/events/{eventId}/layout")
+  @GetMapping("/events/{eventId:\\d+}/layout")
   ResponseEntity<List<Catalog.Section>> layout(@PathVariable long eventId) {
     event(eventId);
     return ResponseEntity.ok()
