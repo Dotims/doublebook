@@ -2,6 +2,7 @@ package dev.doublebook.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import dev.doublebook.core.api.ApiException;
 import dev.doublebook.core.catalog.Catalog;
@@ -21,6 +22,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.LongStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -151,6 +153,41 @@ class SalePathTest extends IntegrationTest {
   }
 
   @Test
+  void refusedRequestWritesNothing() {
+    long event = catalog.createEvent("refused", Catalog.Layout.single(4), 60, 5000);
+    holds.create(newBuyer(), event, List.of(1), key());
+    UUID loser = newBuyer();
+
+    // Every transaction that writes uses up an id. Autovacuum may take one, hence the 5 tries.
+    long fewest =
+        LongStream.range(0, 5)
+            .map(i -> {
+              long before = nextTransactionId();
+              assertThat(tryHold(loser, event, List.of(1))).isEmpty();
+              return nextTransactionId() - before;
+            })
+            .min()
+            .orElseThrow();
+
+    assertThat(fewest).isZero();
+  }
+
+  @Test
+  void earlyRefusalNeverReplacesAnotherAnswer() {
+    long event = catalog.createEvent("early", Catalog.Layout.single(4), 60, 5000);
+    UUID buyer = newBuyer();
+    String used = key();
+    holds.create(newBuyer(), event, List.of(1), key());
+    holds.create(buyer, event, List.of(2), used);
+
+    // Seat 1 is taken each time, and each time something else is the right answer.
+    assertThat(refusal(buyer, event, used)).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+    assertThat(refusal(buyer, event, key())).isEqualTo("HOLD_LIMIT");
+    assertThat(refusal(UUID.randomUUID(), event, key())).isEqualTo("UNAUTHORIZED");
+    assertThat(refusal(newBuyer(), event, "short")).isEqualTo("INVALID_IDEMPOTENCY_KEY");
+  }
+
+  @Test
   void eventHasExactlyTheSeatsOfItsLayout() {
     long event = catalog.createEvent("layout", Catalog.Layout.single(30), 60, 5000);
 
@@ -211,6 +248,18 @@ class SalePathTest extends IntegrationTest {
       assertThat(e.code()).isEqualTo("SEATS_TAKEN");
       return Optional.empty();
     }
+  }
+
+  private String refusal(UUID buyer, long event, String key) {
+    return catchThrowableOfType(
+            ApiException.class, () -> holds.create(buyer, event, List.of(1), key))
+        .code();
+  }
+
+  private long nextTransactionId() {
+    return jdbc.sql("SELECT CAST(CAST(pg_snapshot_xmax(pg_current_snapshot()) AS text) AS bigint)")
+        .query(Long.class)
+        .single();
   }
 
   private static <T> List<T> runTogether(List<Callable<Optional<T>>> attempts) throws Exception {

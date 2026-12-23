@@ -1,5 +1,8 @@
 package dev.doublebook.core.catalog;
 
+import dev.doublebook.core.CoreProperties;
+import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -10,7 +13,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class Catalog {
 
   public record EventInfo(
-      long id, String name, int holdTtlSeconds, int payTtlSeconds, int maxTtlSeconds, int seats) {}
+      long id,
+      String name,
+      int holdTtlSeconds,
+      int payTtlSeconds,
+      int maxTtlSeconds,
+      int seats,
+      OffsetDateTime closesAt) {}
 
   public record SeatInfo(int no, String section, int row, int col, int priceCents, String status) {}
 
@@ -28,27 +37,60 @@ public class Catalog {
   }
 
   private final JdbcClient jdbc;
+  private final CoreProperties properties;
 
-  Catalog(JdbcClient jdbc) {
+  Catalog(JdbcClient jdbc, CoreProperties properties) {
     this.jdbc = jdbc;
+    this.properties = properties;
+  }
+
+  @Transactional
+  public long createEvent(String name, Layout layout, int holdTtlSeconds, int basePriceCents) {
+    return insert(name, layout, holdTtlSeconds, basePriceCents, false, properties.saleLifetime())
+        .orElseThrow();
+  }
+
+  /** A small throwaway event for attack runs. Empty if the arena has no room for it. */
+  @Transactional
+  public Optional<Long> createArena(int seats, int holdTtlSeconds) {
+    return insert(
+        "Arena", Layout.single(seats), holdTtlSeconds, 5000, true, properties.arenaLifetime());
   }
 
   /** Seats are numbered 1..n, section by section, row by row. */
-  @Transactional
-  public long createEvent(String name, Layout layout, int holdTtlSeconds, int basePriceCents) {
-    long eventId =
+  private Optional<Long> insert(
+      String name,
+      Layout layout,
+      int holdTtlSeconds,
+      int basePriceCents,
+      boolean arena,
+      Duration lifetime) {
+    Optional<Long> eventId =
         jdbc.sql(
                 """
-                INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s)
-                VALUES (:name, :seats, :holdTtl, :payTtl, :holdTtl + :payTtl)
+                INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s, arena,
+                                   closes_at)
+                SELECT :name, :seats, :holdTtl, :payTtl, :holdTtl + :payTtl, :arena,
+                       db_now() + make_interval(secs => :lifetime)
+                 WHERE NOT :arena
+                    OR :seats + (SELECT COALESCE(sum(seat_count), 0) FROM event WHERE arena)
+                       <= :arenaLimit
                 RETURNING id
                 """)
             .param("name", name)
             .param("seats", layout.seats())
             .param("holdTtl", holdTtlSeconds)
             .param("payTtl", Math.max(1, holdTtlSeconds * 3 / 2))
+            .param("arena", arena)
+            .param("lifetime", lifetime.toSeconds())
+            .param("arenaLimit", properties.arenaSeatLimit())
             .query(Long.class)
-            .single();
+            .optional();
+    eventId.ifPresent(id -> insertSeats(id, layout, basePriceCents));
+    return eventId;
+  }
+
+  private void insertSeats(long eventId, Layout layout, int basePriceCents) {
     jdbc.sql(
             """
             INSERT INTO seat (event_id, seat_no, section, row_no, col_no, price_cents)
@@ -67,11 +109,19 @@ public class Catalog {
         .param("seats", layout.seats())
         .param("basePrice", basePriceCents)
         .update();
-    return eventId;
   }
 
+  /** Public sales, the newest first. Arena events are reachable only by their id. */
   public List<EventInfo> events() {
-    return jdbc.sql(EVENT_SQL + " ORDER BY e.id").query(EventInfo.class).list();
+    return jdbc.sql(EVENT_SQL + " WHERE NOT e.arena ORDER BY e.id DESC")
+        .query(EventInfo.class)
+        .list();
+  }
+
+  boolean hasOpenSale() {
+    return jdbc.sql("SELECT EXISTS (SELECT FROM event WHERE NOT arena AND closes_at > db_now())")
+        .query(Boolean.class)
+        .single();
   }
 
   public Optional<EventInfo> event(long eventId) {
@@ -99,7 +149,7 @@ public class Catalog {
   private static final String EVENT_SQL =
       """
       SELECT e.id, e.name, e.hold_ttl_s AS hold_ttl_seconds, e.pay_ttl_s AS pay_ttl_seconds,
-             e.max_ttl_s AS max_ttl_seconds, e.seat_count AS seats
+             e.max_ttl_s AS max_ttl_seconds, e.seat_count AS seats, e.closes_at
         FROM event e
       """;
 }

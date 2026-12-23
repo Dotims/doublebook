@@ -55,6 +55,8 @@ public final class Auditor {
       unstored.addAll(history.accept(page));
       storeBrokenEvents(fresh);
     });
+    // Asked after the events were read, so a new sale is never mistaken for a deleted one.
+    history.forgetAllExcept(state.events());
     List<Finding> conditions = new ArrayList<>(history.gaps(now));
     blind = !conditions.isEmpty() || feed.lag().compareTo(gapGrace) > 0;
     conditions.addAll(state.run());

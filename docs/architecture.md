@@ -28,8 +28,13 @@ flowchart LR
 - Every deadline is written and compared with `db_now()` inside SQL. Application clocks are never consulted.
 - A seat changes state only through a guarded `UPDATE` on its row. The guard, and not an earlier read, decides who wins.
 - Every writer locks seat rows in ascending seat number before changing them, so holds of several seats cannot deadlock each other.
+- A request for a seat that is already taken is refused by 1 read, before its transaction starts. That read can only refuse. It never grants a seat ([decision 0008](decisions/0008-claim-strategy.md)).
 - A state change and its event row commit in one transaction. Each event carries the seat's new version, so a reader can detect a missing event.
 - No transaction stays open across a network call.
+
+## How long data lives
+
+A public sale stays open for a day, an event made for attacks for 15 minutes. After closing, an event takes no new holds. When its last hold must have ended, 1 statement deletes it with its seats, tickets and history, and the auditor forgets its seats. Buyers go when their session has expired and nothing refers to them. Stored violations and their evidence stay ([decision 0009](decisions/0009-event-lifetime.md)).
 
 ## How the auditor reads events without missing any
 

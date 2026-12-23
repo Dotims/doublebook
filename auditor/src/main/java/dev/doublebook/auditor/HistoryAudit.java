@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /** Replays each seat's events in version order through the seat model. */
@@ -70,6 +71,11 @@ final class HistoryAudit {
       }
     }
     return findings;
+  }
+
+  /** A deleted event sends nothing more, so its seats need no memory. */
+  void forgetAllExcept(Set<Long> events) {
+    seats.keySet().removeIf(seat -> !events.contains(seat.eventId()));
   }
 
   long applied() {

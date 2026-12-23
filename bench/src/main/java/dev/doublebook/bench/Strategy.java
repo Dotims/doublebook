@@ -2,7 +2,6 @@ package dev.doublebook.bench;
 
 import dev.doublebook.core.api.ApiException;
 import dev.doublebook.core.sale.HoldService;
-import dev.doublebook.core.sale.SeatClaimer;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
@@ -35,20 +34,28 @@ final class Strategy {
   final String name;
   private final HoldService holds;
   private final SwitchableClaimer slot;
-  private final SeatClaimer claimer;
+  private final SwitchableClaimer.Claim claim;
+  private final boolean refuseEarly;
   private final Gate gate;
 
-  Strategy(String name, HoldService holds, SwitchableClaimer slot, SeatClaimer claimer, Gate gate) {
+  Strategy(
+      String name,
+      HoldService holds,
+      SwitchableClaimer slot,
+      SwitchableClaimer.Claim claim,
+      boolean refuseEarly,
+      Gate gate) {
     this.name = name;
     this.holds = holds;
     this.slot = slot;
-    this.claimer = claimer;
+    this.claim = claim;
+    this.refuseEarly = refuseEarly;
     this.gate = gate;
   }
 
   /** Call between runs, never during one. */
   void activate() {
-    slot.use(claimer);
+    slot.use(claim, refuseEarly);
   }
 
   Attempt hold(UUID buyer, long event, List<Integer> seats) {

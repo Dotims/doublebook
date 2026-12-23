@@ -11,7 +11,7 @@ import org.springframework.test.context.DynamicPropertySource;
 /** One application context on a random port, shared by every integration test of the core. */
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = "doublebook.reaper-interval=1h")
+    properties = {"doublebook.reaper-interval=1h", "doublebook.purge-interval=1h"})
 public abstract class IntegrationTest {
 
   @Autowired protected JdbcClient jdbc;

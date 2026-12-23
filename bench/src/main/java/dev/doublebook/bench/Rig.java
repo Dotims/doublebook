@@ -75,28 +75,34 @@ final class Rig implements AutoCloseable {
     JdbcClient serializable = serializableCore.getBean(JdbcClient.class);
     SeatClaimer production = core.getBean(GuardedSeatClaimer.class);
     return List.of(
-        strategy("lock-and-guard", core, production, Strategy.OPEN),
-        strategy("look-first", core, production, Claimers.lookFirst(jdbc)),
-        strategy("guard-only", core, Claimers.guardOnly(jdbc), Strategy.OPEN),
-        strategy("lock-then-check", core, Claimers.lockThenCheck(jdbc), Strategy.OPEN),
-        strategy("optimistic", core, Claimers.optimistic(jdbc), Strategy.OPEN),
-        strategy("unique-row", core, Claimers.uniqueRow(jdbc), Strategy.OPEN),
+        strategy("lock-and-guard", core, production::claim, false, Strategy.OPEN),
+        strategy("look-first", core, production::claim, true, Strategy.OPEN),
+        strategy("guard-only", core, Claimers.guardOnly(jdbc), false, Strategy.OPEN),
+        strategy("lock-then-check", core, Claimers.lockThenCheck(jdbc), false, Strategy.OPEN),
+        strategy("optimistic", core, Claimers.optimistic(jdbc), false, Strategy.OPEN),
+        strategy("unique-row", core, Claimers.uniqueRow(jdbc), false, Strategy.OPEN),
         strategy(
-            "serializable", serializableCore, Claimers.checkThenAct(serializable), Strategy.OPEN),
-        strategy("redis-fenced", core, Claimers.fenced(jdbc), gate),
-        strategy(CONTROL, core, Claimers.checkThenAct(jdbc), Strategy.OPEN));
+            "serializable",
+            serializableCore,
+            Claimers.checkThenAct(serializable),
+            false,
+            Strategy.OPEN),
+        strategy("redis-fenced", core, Claimers.fenced(jdbc), false, gate),
+        strategy(CONTROL, core, Claimers.checkThenAct(jdbc), false, Strategy.OPEN));
   }
 
   private static Strategy strategy(
       String name,
       ConfigurableApplicationContext context,
-      SeatClaimer claimer,
+      SwitchableClaimer.Claim claim,
+      boolean refuseEarly,
       Strategy.Gate gate) {
     return new Strategy(
         name,
         context.getBean(HoldService.class),
         context.getBean(SwitchableClaimer.class),
-        claimer,
+        claim,
+        refuseEarly,
         gate);
   }
 
@@ -187,6 +193,7 @@ final class Rig implements AutoCloseable {
       "--spring.datasource.hikari.maximum-pool-size=" + POOL,
       "--doublebook.token-secret=" + random(),
       "--doublebook.reaper-interval=1h",
+      "--doublebook.purge-interval=1h",
       "--server.port=0",
       "--spring.main.banner-mode=off",
       "--logging.level.root=WARN"

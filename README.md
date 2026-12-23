@@ -45,7 +45,7 @@ flowchart LR
   kit -->|verdict| auditor
 ```
 
-- The core changes a seat only through a guarded `UPDATE` on the seat row and writes a domain event in the same statement. Seat rows are locked in seat order, every deadline comes from the database clock, and selling a seat never reads the clock.
+- The core changes a seat only through a guarded `UPDATE` on the seat row and writes a domain event in the same statement. Seat rows are locked in seat order, every deadline comes from the database clock, and selling a seat never reads the clock. A request for a seat that is already taken is refused by 1 read, before anything is written.
 - The auditor is a separate process with its own database role. It shares no code with the core, and the build fails if it ever depends on it. Every second it runs 7 state queries and replays new seat events through its own model of a seat. On a violation it copies the evidence and writes an incident draft.
 - The `lab` module holds a naive check-then-act version of the sale path and ships in no image. `JudgeTest` runs the same race against both versions. The auditor has to find nothing in the real core and a double sale in the broken one.
 
@@ -55,10 +55,11 @@ More in [architecture](docs/architecture.md).
 
 | Test | What it shows |
 | --- | --- |
-| `SalePathTest` | On a real PostgreSQL 19, 64 buyers race for 1 seat and end with 1 hold and 1 ticket. Overlapping holds of several seats are all or nothing, and a hold locks its seats in ascending order. Replays, foreign buyers and expired holds behave as the spec says. |
+| `SalePathTest` | On a real PostgreSQL 19, 64 buyers race for 1 seat and end with 1 hold and 1 ticket. Overlapping holds of several seats are all or nothing, and a hold locks its seats in ascending order. A refused request writes nothing. Replays, foreign buyers and expired holds behave as the spec says. |
 | `ApiContractTest` | The public contract over HTTP: status codes, error codes, the replay header, 401 for a token that is damaged, respelled or older than its buyer. |
 | `HoldReaperTest` | The cleanup job ends expired holds and frees only the seats they still own. |
-| `SeatWritersTest` | SQL that writes to the seat table lives in 4 classes: the catalog, which creates the rows, and the 3 that change them. |
+| `EventPurgeTest` | A closed sale takes no new holds and finishes the old ones. An old event disappears with everything that belongs to it, and nothing else does. |
+| `SeatWritersTest` | SQL that writes to the seat table lives in 5 classes: the catalog, which creates the rows, the 3 that change them, and the cleanup that deletes them. |
 | `SeatModelTest`, `HistoryAuditTest` | The auditor's own model: each legal step, each kind of illegal step with the invariant it breaks, events that arrive out of order, and gaps. |
 | `EventFeedTest` | The auditor's reader on a real PostgreSQL: late commits are not skipped, a backlog behind an open transaction is measured, a long history arrives in pages, a failed read is repeated. |
 | `AuditorChecksTest` | Sabotage by hand on the real schema. Each of the 7 state queries is triggered at least once, and no other check may fire. A violation survives a failed check and a restart, and is counted again only when it happens again. |
@@ -80,6 +81,7 @@ Not done yet: property tests with random interleavings, a checker for the histor
 | [0006](docs/decisions/0006-idempotency.md) | Idempotency keys stored with the effect |
 | [0007](docs/decisions/0007-auditor-event-feed.md) | How the auditor reads events without losing any |
 | [0008](docs/decisions/0008-claim-strategy.md) | How a hold claims its seats, chosen after [comparing 9 ways](docs/reports/2026-12-23-claim-strategies.md) |
+| [0009](docs/decisions/0009-event-lifetime.md) | When a sale closes and when its data is deleted |
 
 ## Incidents
 
@@ -101,12 +103,12 @@ No run so far has sold a seat twice in the real core. Every flaw found in the co
 - I7 has no independent audit until requests are logged outside the core. For I8 the auditor checks only that a ticket goes to the buyer who held the seat.
 - A buyer whose hold has expired cannot start a new hold for that event until the cleanup job has marked the old one, which it does every second. Other buyers are not affected and can take the seats from the deadline on.
 - One person can open many sessions and hold many seats until the holds expire. Limits per address will slow this down without preventing it.
+- A sale and its tickets are deleted about a day after the sale opens, an event made for attacks after 16 to 42 minutes. If the auditor is down for longer than that, it never sees those events.
 - Flyway 12.11 warns that PostgreSQL 19 is newer than the versions it was verified with. The migrations run, and the tests use the same version.
 
-An independent review on 2026-12-23 found no way to sell a seat twice. It did find gaps in the judge and in the attack kit, which are fixed and have tests (incidents 0002 to 0006). These findings are still open:
+An independent review on 2026-12-23 found no way to sell a seat twice. It did find gaps in the judge and in the attack kit, which are fixed and have tests (incidents 0002 to 0006). One finding is still open:
 
 - The auditor would not notice a seat that changed without an event. It compares the state with the invariants and replays the events, but it does not yet compare the two with each other.
-- Anyone can create small events for attack runs, without a limit and without cleanup.
 
 ## More
 

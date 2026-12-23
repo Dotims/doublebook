@@ -48,14 +48,21 @@ class CatalogController {
 
   record ArenaRequest(@Min(1) @Max(400) int seats, @Min(1) @Max(600) int holdTtlSeconds) {}
 
-  /** A small throwaway event for attack runs, so they never depend on the state of a real sale. */
+  /** Attack runs get their own event, so they never depend on the state of a real sale. */
   @PostMapping("/arena/events")
   @ResponseStatus(HttpStatus.CREATED)
   Catalog.EventInfo arena(@Valid @RequestBody ArenaRequest request) {
     if (!properties.arenaEnabled()) {
       throw new ApiException(HttpStatus.NOT_FOUND, "ARENA_DISABLED", "Arena is disabled");
     }
-    Catalog.Layout layout = Catalog.Layout.single(request.seats());
-    return event(catalog.createEvent("Arena", layout, request.holdTtlSeconds(), 5000));
+    return catalog
+        .createArena(request.seats(), request.holdTtlSeconds())
+        .map(this::event)
+        .orElseThrow(() ->
+            new ApiException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "ARENA_FULL",
+                "Too many arena events exist. Old ones are deleted, so try again in a few"
+                    + " minutes"));
   }
 }

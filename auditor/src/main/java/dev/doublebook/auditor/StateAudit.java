@@ -2,6 +2,7 @@ package dev.doublebook.auditor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Invariants as queries on the core's tables. Each query returns the rows that violate it. */
@@ -107,6 +108,11 @@ final class StateAudit {
 
   StateAudit(JdbcClient jdbc) {
     this.jdbc = jdbc;
+  }
+
+  /** The events that have not been deleted. */
+  Set<Long> events() {
+    return jdbc.sql("SELECT id FROM event").query(Long.class).set();
   }
 
   /** Every violation that exists right now, at most 100 per check. */

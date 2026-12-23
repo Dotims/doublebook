@@ -8,6 +8,7 @@ The "Since" line under each invariant names the plan stage that delivers its enf
 
 | Term | Meaning |
 | --- | --- |
+| Event | One concert with numbered seats. It takes new holds until its closing time. Once its last hold must have ended, it is deleted with everything that belongs to it ([decision 0009](../decisions/0009-event-lifetime.md)). |
 | Seat | One place at one event. It is free, held or sold. |
 | Hold | A buyer's temporary exclusive claim on 1 to 4 seats of one event. It has a deadline. |
 | Purchase | The attempt to pay for one hold. A hold has at most one purchase. |
@@ -27,8 +28,11 @@ Defaults of the demo configuration. An event can override them.
 | `T_pay` | 180 s | One-time extension granted when checkout starts. |
 | `T_max` | 300 s | Upper bound on the lifetime of any hold, counted from its creation. |
 | `T_cool` | 60 s | After a hold expires, its buyer cannot hold the same seats again for this long. |
+| `T_sale` | 24 h | Time from the creation of a public sale to its closing. |
+| `T_arena` | 15 min | The same for an event made for attacks. |
 | `N_seats` | 4 | Seats per hold. |
 | `N_holds` | 1 | Live holds per buyer per event. |
+| `N_arena` | 50,000 | Seats in all events made for attacks that have not been deleted yet. |
 | `G_settle` | 60 s | Time the system has to turn a captured payment into tickets or a refund. |
 | `G_reap` | 5 s | Time an expired hold may still show as held when nobody competes for the seat. |
 
@@ -196,7 +200,7 @@ void(k)           Sold(k, _)                 -> Free
 
 ## What is in place today
 
-Updated with every stage. Last update: 2026-12-23, stage 1 in progress.
+Updated with every stage. Last update: 2026-12-23, end of stage 1.
 
 | Invariant | Enforced | Audited by | Attacked by |
 | --- | --- | --- | --- |
@@ -207,7 +211,7 @@ Updated with every stage. Last update: 2026-12-23, stage 1 in progress.
 | I6 (b) | the `T_max` bound; no extension exists yet | state query | not yet |
 | I7 | yes | not yet, it needs the wire log | `replay` |
 | I8 | yes | seat model: a ticket goes to the buyer who held the seat. The rest needs the wire log | `steal-hold` |
-| I12 | yes, against the event table | version gaps and reuse, events held back by an open transaction | not yet |
+| I12 | yes, against the event table | version gaps and reuse, events held back by an open transaction. A seat that changed without an event would go unnoticed | not yet |
 
 I4, I5, I9, I10 and I11 belong to later stages and nothing here claims them.
 

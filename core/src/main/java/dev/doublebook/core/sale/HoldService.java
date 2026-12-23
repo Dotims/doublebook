@@ -1,7 +1,6 @@
 package dev.doublebook.core.sale;
 
 import dev.doublebook.core.api.ApiException;
-import dev.doublebook.core.catalog.Catalog;
 import dev.doublebook.core.sale.SaleViews.HoldView;
 import dev.doublebook.core.sale.SaleViews.Outcome;
 import java.util.ArrayList;
@@ -21,7 +20,6 @@ public class HoldService {
 
   private final JdbcClient jdbc;
   private final TransactionTemplate tx;
-  private final Catalog catalog;
   private final Idempotency idempotency;
   private final SeatClaimer claimer;
   private final SeatFreer freer;
@@ -30,14 +28,12 @@ public class HoldService {
   HoldService(
       JdbcClient jdbc,
       TransactionTemplate tx,
-      Catalog catalog,
       Idempotency idempotency,
       SeatClaimer claimer,
       SeatFreer freer,
       SaleQueries queries) {
     this.jdbc = jdbc;
     this.tx = tx;
-    this.catalog = catalog;
     this.idempotency = idempotency;
     this.claimer = claimer;
     this.freer = freer;
@@ -47,17 +43,25 @@ public class HoldService {
   /** All seats or none. A failed claim rolls back, so it leaves no trace and can be retried. */
   public Outcome<HoldView> create(UUID buyerId, long eventId, List<Integer> requested, String key) {
     List<Integer> seats = requested.stream().distinct().sorted().toList();
-    Catalog.EventInfo event =
-        catalog
-            .event(eventId)
-            .orElseThrow(
-                () -> new ApiException(HttpStatus.NOT_FOUND, "EVENT_NOT_FOUND", "No such event"));
     if (seats.isEmpty() || seats.size() > MAX_SEATS_PER_HOLD) {
       throw new ApiException(
           HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "A hold takes 1 to 4 seats");
     }
-    if (seats.getFirst() < 1 || seats.getLast() > event.seats()) {
+    Idempotency.requireValid(key);
+    SeatClaimer.Look look =
+        claimer
+            .look(eventId, seats, buyerId, key)
+            .orElseThrow(
+                () -> new ApiException(HttpStatus.NOT_FOUND, "EVENT_NOT_FOUND", "No such event"));
+    if (seats.getFirst() < 1 || seats.getLast() > look.eventSeats()) {
       throw new ApiException(HttpStatus.NOT_FOUND, "SEAT_NOT_FOUND", "No such seat");
+    }
+    if (look.decisive() && look.closed()) {
+      throw new ApiException(HttpStatus.CONFLICT, "SALE_CLOSED", "This sale has ended");
+    }
+    // Most losers of a popular seat leave here, before anything is written or locked.
+    if (look.decisive() && !look.taken().isEmpty()) {
+      throw seatsTaken(look.taken());
     }
 
     return tx.execute(status -> {
@@ -94,15 +98,16 @@ public class HoldService {
       if (claimed.size() != seats.size()) {
         List<Integer> taken = new ArrayList<>(seats);
         taken.removeAll(claimed);
-        throw new ApiException(
-            HttpStatus.CONFLICT,
-            "SEATS_TAKEN",
-            "Some seats are not available",
-            Map.of("taken", taken));
+        throw seatsTaken(taken);
       }
       idempotency.complete(buyerId, key, hold.holdId());
       return new Outcome<>(hold, false);
     });
+  }
+
+  private static ApiException seatsTaken(List<Integer> taken) {
+    return new ApiException(
+        HttpStatus.CONFLICT, "SEATS_TAKEN", "Some seats are not available", Map.of("taken", taken));
   }
 
   public void release(UUID buyerId, UUID holdId) {

@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-/** Seat rows change in 3 guarded writers and are created in the catalog. Nowhere else. */
+/** Seat rows are created in the catalog, change in 3 guarded writers and end in the purge. */
 class SeatWritersTest {
 
   private static final Pattern WRITES_SEAT =
@@ -32,6 +32,10 @@ class SeatWritersTest {
 
     assertThat(writers)
         .containsExactly(
-            "Catalog.java", "GuardedSeatClaimer.java", "GuardedSeatSeller.java", "SeatFreer.java");
+            "Catalog.java",
+            "EventPurge.java",
+            "GuardedSeatClaimer.java",
+            "GuardedSeatSeller.java",
+            "SeatFreer.java");
   }
 }

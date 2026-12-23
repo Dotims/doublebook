@@ -28,10 +28,7 @@ class Idempotency {
    * example when old data is purged. Such a request gets the same answer as an invalid token.
    */
   Optional<UUID> begin(UUID buyerId, String key, String operation, String request) {
-    if (key.length() < 8 || key.length() > 128 || !key.chars().allMatch(c -> c > 32 && c < 127)) {
-      throw new ApiException(
-          HttpStatus.BAD_REQUEST, "INVALID_IDEMPOTENCY_KEY", "Idempotency-Key is not valid");
-    }
+    requireValid(key);
     String hash = sha256(operation + "|" + request);
     // A concurrent request with the same key blocks here until the first one commits or aborts.
     int inserted =
@@ -68,6 +65,13 @@ class Idempotency {
           "This key was used for a different request");
     }
     return Optional.of(stored.resourceId());
+  }
+
+  static void requireValid(String key) {
+    if (key.length() < 8 || key.length() > 128 || !key.chars().allMatch(c -> c > 32 && c < 127)) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "INVALID_IDEMPOTENCY_KEY", "Idempotency-Key is not valid");
+    }
   }
 
   void complete(UUID buyerId, String key, UUID resourceId) {

@@ -29,8 +29,8 @@ class AuditorChecksTest {
   private static final List<String> HEALTHY_SALE =
       List.of(
           """
-          INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s)
-          VALUES ('Checks', 3, 60, 90, 150)
+          INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s, closes_at)
+          VALUES ('Checks', 3, 60, 90, 150, now() + interval '1 day')
           """,
           """
           INSERT INTO buyer (id, pseudonym)
@@ -227,6 +227,18 @@ class AuditorChecksTest {
     assertThat(restarted.runOnce()).isEmpty();
     assertThat(restarted.status().eventsChecked()).isEqualTo(4);
     assertThat(restarted.status().violations()).isEqualTo(2);
+  }
+
+  @Test
+  void deletedSaleIsForgottenAndIsNoViolation() {
+    auditor.runOnce();
+    assertThat(auditor.status().seatsTracked()).isEqualTo(2);
+    Stream.of("ticket", "purchase", "hold", "seat", "domain_event", "event")
+        .forEach(table -> core.sql("DELETE FROM " + table).update());
+
+    assertThat(auditor.runOnce()).isEmpty();
+    assertThat(auditor.status().seatsTracked()).isZero();
+    assertThat(auditor.status().blind()).isFalse();
   }
 
   private void sellSeatTwoAgain(int version) {

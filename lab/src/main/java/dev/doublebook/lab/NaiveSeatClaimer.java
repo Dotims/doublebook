@@ -3,6 +3,7 @@ package dev.doublebook.lab;
 import dev.doublebook.core.sale.SeatClaimer;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -13,6 +14,15 @@ final class NaiveSeatClaimer implements SeatClaimer {
 
   NaiveSeatClaimer(JdbcClient jdbc) {
     this.jdbc = jdbc;
+  }
+
+  @Override
+  public Optional<Look> look(long eventId, List<Integer> seats, UUID buyerId, String key) {
+    return jdbc.sql("SELECT seat_count FROM event WHERE id = :eventId")
+        .param("eventId", eventId)
+        .query(Integer.class)
+        .optional()
+        .map(eventSeats -> new Look(eventSeats, false, List.of(), false));
   }
 
   @Override

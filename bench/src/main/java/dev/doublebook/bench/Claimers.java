@@ -1,6 +1,5 @@
 package dev.doublebook.bench;
 
-import dev.doublebook.core.sale.SeatClaimer;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -37,7 +36,7 @@ final class Claimers {
   private Claimers() {}
 
   /** One guarded UPDATE, without locking the rows in order first. */
-  static SeatClaimer guardOnly(JdbcClient jdbc) {
+  static SwitchableClaimer.Claim guardOnly(JdbcClient jdbc) {
     return (event, seats, hold, buyer, deadline) ->
         write(jdbc, "", "seat_no IN (:seats) AND " + AVAILABLE, event, seats, hold, buyer, deadline)
             .query(Integer.class)
@@ -45,7 +44,7 @@ final class Claimers {
   }
 
   /** The textbook pessimistic lock: SELECT ... FOR UPDATE, decide in Java, write. */
-  static SeatClaimer lockThenCheck(JdbcClient jdbc) {
+  static SwitchableClaimer.Claim lockThenCheck(JdbcClient jdbc) {
     return (event, seats, hold, buyer, deadline) -> {
       List<Seen> seen = read(jdbc, READ + " FOR UPDATE", event, seats);
       return allAvailable(seen, seats)
@@ -57,7 +56,7 @@ final class Claimers {
   }
 
   /** Reads versions without a lock and writes only if none of them has moved. */
-  static SeatClaimer optimistic(JdbcClient jdbc) {
+  static SwitchableClaimer.Claim optimistic(JdbcClient jdbc) {
     return (event, seats, hold, buyer, deadline) -> {
       List<Seen> seen = read(jdbc, READ, event, seats);
       if (!allAvailable(seen, seats)) {
@@ -81,7 +80,7 @@ final class Claimers {
   }
 
   /** Reads, then writes without any guard. Correct only if the isolation level makes it so. */
-  static SeatClaimer checkThenAct(JdbcClient jdbc) {
+  static SwitchableClaimer.Claim checkThenAct(JdbcClient jdbc) {
     return (event, seats, hold, buyer, deadline) -> {
       List<Seen> seen = read(jdbc, READ, event, seats);
       return allAvailable(seen, seats)
@@ -93,7 +92,7 @@ final class Claimers {
   }
 
   /** A row per claimed seat in its own table. The primary key decides who was first. */
-  static SeatClaimer uniqueRow(JdbcClient jdbc) {
+  static SwitchableClaimer.Claim uniqueRow(JdbcClient jdbc) {
     return (event, seats, hold, buyer, deadline) ->
         jdbc.sql(
                 """
@@ -122,7 +121,7 @@ final class Claimers {
   }
 
   /** The guard plus a fencing token: a writer whose Redis lock was overtaken is turned away. */
-  static SeatClaimer fenced(JdbcClient jdbc) {
+  static SwitchableClaimer.Claim fenced(JdbcClient jdbc) {
     return (event, seats, hold, buyer, deadline) ->
         write(
                 jdbc,
@@ -136,18 +135,6 @@ final class Claimers {
             .param("fence", RedisGate.FENCE.get())
             .query(Integer.class)
             .list();
-  }
-
-  /** One read without a lock turns most losers away before anything is written. */
-  static Strategy.Gate lookFirst(JdbcClient jdbc) {
-    return (event, seats, claim) -> {
-      List<Seen> seen = read(jdbc, READ, event, seats);
-      if (allAvailable(seen, seats)) {
-        return claim.get();
-      }
-      return Strategy.Answer.refused(
-          seen.stream().filter(seat -> !seat.available()).map(Seen::seatNo).toList());
-    };
   }
 
   private static JdbcClient.StatementSpec write(

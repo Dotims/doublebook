@@ -28,5 +28,9 @@ management:
 doublebook:
   token-secret: ${DOUBLEBOOK_TOKEN_SECRET}
   token-ttl: 12h
+  sale-lifetime: 24h
   arena-enabled: true
+  arena-lifetime: 15m
+  arena-seat-limit: 50000
   reaper-interval: 1s
+  purge-interval: 1m

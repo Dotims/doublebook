@@ -135,6 +135,27 @@ class ApiContractTest extends IntegrationTest {
   }
 
   @Test
+  void arenaHasALimit() throws Exception {
+    String json = "{\"seats\":1,\"holdTtlSeconds\":60}";
+    long full =
+        jdbc.sql(
+                """
+                INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s, arena,
+                                   closes_at)
+                VALUES ('Arena', 50000, 60, 90, 150, true, db_now())
+                RETURNING id
+                """)
+            .query(Long.class)
+            .single();
+
+    assertThat(call("POST", "/api/v1/arena/events", null, null, json).code())
+        .isEqualTo("429 ARENA_FULL");
+
+    jdbc.sql("DELETE FROM event WHERE id = :id").param("id", full).update();
+    assertThat(call("POST", "/api/v1/arena/events", null, null, json).status()).isEqualTo(201);
+  }
+
+  @Test
   void errorsAreProblemDocumentsWithACode() throws Exception {
     String owner = session();
     String other = session();
