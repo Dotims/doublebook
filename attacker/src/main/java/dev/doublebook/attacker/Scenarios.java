@@ -13,11 +13,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 
 /** Each scenario attacks one invariant and says what the API let through. */
 final class Scenarios {
 
   record Result(String name, long attempts, String observed, boolean held) {}
+
+  private static final String BASE64URL =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
   private final Api api;
   private final AtomicLong attempts = new AtomicLong();
@@ -89,7 +93,7 @@ final class Scenarios {
         failuresBefore);
   }
 
-  /** I8: another buyer, or a damaged token, must not touch the hold. */
+  /** I8: another buyer, or an altered token, must not touch the hold. */
   Result stealHold() {
     long failuresBefore = api.failures();
     long event = api.arena(4, 60);
@@ -102,25 +106,38 @@ final class Scenarios {
     String swapped =
         thief.token().substring(0, thief.token().indexOf('.'))
             + token.substring(token.indexOf('.'));
-    List<Integer> statuses =
+    List<Integer> foreign =
         List.of(
             api.checkout(thief.token(), hold, Api.key()).status(),
-            api.release(thief.token(), hold).status(),
-            api.checkout(flipped, hold, Api.key()).status(),
-            api.checkout(swapped, hold, Api.key()).status(),
-            api.checkout(token.substring(0, token.indexOf('.') + 1), hold, Api.key()).status(),
-            api.checkout("", hold, Api.key()).status());
-    attempts.addAndGet(statuses.size());
+            api.release(thief.token(), hold).status());
+    List<Integer> altered =
+        Stream.of(
+                flipped,
+                swapped,
+                respelled(token, token.indexOf('.') - 1),
+                respelled(token, token.length() - 1),
+                token.substring(0, token.indexOf('.') + 1),
+                "")
+            .map(each -> api.checkout(each, hold, Api.key()).status())
+            .toList();
+    attempts.addAndGet(foreign.size() + altered.size());
     boolean ownerStillBuys = api.checkout(owner.token(), hold, Api.key()).ok();
     int thiefTickets = ticketCount(thief.token());
     return result(
         "steal-hold",
-        "foreign and damaged tokens answered %s, owner bought: %s, thief tickets: %d"
-            .formatted(statuses, ownerStillBuys, thiefTickets),
-        statuses.equals(List.of(404, 404, 401, 401, 401, 401))
+        "foreign token answered %s, altered tokens %s, owner bought: %s, thief tickets: %d"
+            .formatted(foreign, altered, ownerStillBuys, thiefTickets),
+        foreign.equals(List.of(404, 404))
+            && altered.stream().allMatch(status -> status == 401)
             && ownerStillBuys
             && thiefTickets == 0,
         failuresBefore);
+  }
+
+  /** The next letter differs only in bits that a base64 decoder ignores at the end of a part. */
+  private static String respelled(String token, int at) {
+    int letter = BASE64URL.indexOf(token.charAt(at));
+    return token.substring(0, at) + BASE64URL.charAt(letter + 1) + token.substring(at + 1);
   }
 
   /** I1, I3: more buyers than seats fight over a small event until it is sold out. */

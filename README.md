@@ -19,9 +19,9 @@ make judge    # the same race against a broken core, which the auditor has to ca
 ```
 race-one-seat  held    1 holds granted of 200, 1 purchases of 3, losers: {409 SEATS_TAKEN=199}
 replay         held    50 copies: 1 distinct holds, 1 distinct purchases, 1 tickets, reused key: 422
-steal-hold     held    foreign and damaged tokens answered [404, 404, 401, 401, 401, 401], owner bought: true, thief tickets: 0
+steal-hold     held    foreign token answered [404, 404], altered tokens [401, 401, 401, 401, 401, 401], owner bought: true, thief tickets: 0
 sweep          held    200 buyers, 40 seats: 40 purchases, 40 tickets on 40 distinct seats
-auditor        0 new violations after 1350 attempts (events checked: 86, last check 0.2 s ago)
+auditor        0 new violations after 1352 attempts (events checked: 86, last check 0.1 s ago)
 ```
 
 Each line is one scenario and what the API let through. The last line is the auditor's verdict. The kit waits until the auditor has completed 2 more checks, so at least 1 of them started after the last attack request, and until it has read every event of the attack. If that takes longer than 30 seconds, or if the auditor is blind or was restarted, the kit prints `no verdict` with the reason and exits with status 3. `make down` stops the stack and deletes its data.
