@@ -1,0 +1,10 @@
+date:             2026-12-23T14:35:28+01:00
+machine:          Intel(R) Core(TM) i7-8850H CPU @ 2.60GHz, 12 threads, 32607520 kB RAM, Linux 7.3.8-arch1-1, governor powersave
+versions:         PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1), Redis 8.10.1, Java 25.0.5.1+2-LTS
+postgres limits:  2 CPU, 1 GB, shared_buffers 256 MB, fsync on
+redis limits:     1 CPU, 256 MB
+bench process:    4 CPUs available to the JVM, heap 1024 MB
+connection pool:  16
+repetitions:      3, timed situations run for 1.0 s each
+load average:     62.47 58.57 51.34 before, 55.73 54.58 52.15 after
+other programs:   90 % of all CPUs in the median run, 71 to 98 %

@@ -2,7 +2,7 @@ GRADLE ?= ./gradlew
 ENV_FILE = deploy/compose/.env
 COMPOSE = docker compose --env-file $(ENV_FILE) -f deploy/compose/compose.yaml
 
-.PHONY: build test judge fmt up down attack ci
+.PHONY: build test judge fmt up down attack bench ci
 
 build: ## Compile and package every module
 	$(GRADLE) bootJar :attacker:installDist
@@ -33,6 +33,10 @@ down: $(ENV_FILE) ## Stop the stack and delete its data
 
 attack: ## Run every attack scenario against the local stack
 	attacker/build/install/attacker/bin/attacker all
+
+bench: ## Compare ways to claim a seat (BENCH_ARGS="--reps 1 --seconds 0.3" for a quick look)
+	$(GRADLE) :bench:installDist
+	bench/build/install/bench/bin/bench $(BENCH_ARGS)
 
 ci: ## What the pipeline runs
 	$(GRADLE) spotlessCheck test
