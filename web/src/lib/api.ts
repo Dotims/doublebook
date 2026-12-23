@@ -47,6 +47,8 @@ export interface AuditStatus {
   eventsChecked: number;
   violations: number;
   blind: boolean;
+  /** What the auditor read in the log of requests, or null if it was not given that log. */
+  wire: { attempts: number; missing: number } | null;
 }
 
 export interface BotReport {
@@ -71,6 +73,7 @@ export type RaceStep =
         obstacle: string | null;
         newViolations: number;
         eventsChecked: number;
+        requestsRead: number;
         secondsAfterTheRace: number;
       };
     }

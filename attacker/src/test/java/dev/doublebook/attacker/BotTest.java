@@ -13,7 +13,7 @@ class BotTest {
   @Timeout(30)
   void outageIsNotABreak() throws Exception {
     URI nobody = URI.create("http://127.0.0.1:1");
-    Bot bot = new Bot(new Scenarios(new Api(nobody, nobody)), 1);
+    Bot bot = new Bot(new Scenarios(new Api(nobody)), 1);
     Thread attacks = Thread.ofVirtual().start(bot);
     while (bot.report().unclear() < 8) {
       Thread.sleep(20);

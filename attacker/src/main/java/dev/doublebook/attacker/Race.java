@@ -44,7 +44,11 @@ final class Race {
   record Seat(String status, long version, int tickets) {}
 
   record Ruling(
-      String obstacle, int newViolations, long eventsChecked, double secondsAfterTheRace) {}
+      String obstacle,
+      int newViolations,
+      long eventsChecked,
+      long requestsRead,
+      double secondsAfterTheRace) {}
 
   private static final Duration VERDICT_WAIT = Duration.ofSeconds(20);
 
@@ -126,6 +130,7 @@ final class Race {
               verdict.obstacle(),
               verdict.newViolations(),
               verdict.eventsChecked(),
+              verdict.requestsRead(),
               (System.nanoTime() - end) / 1e9));
     }
   }

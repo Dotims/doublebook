@@ -35,7 +35,7 @@ class ScenariosTest {
     server.createContext("/api/v1/arena/events", exchange -> reply(exchange, 201, "{\"id\": 1}"));
     server.start();
     URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-    scenarios = new Scenarios(new Api(base, base));
+    scenarios = new Scenarios(new Api(base));
   }
 
   @AfterEach

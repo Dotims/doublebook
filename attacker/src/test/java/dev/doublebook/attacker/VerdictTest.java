@@ -30,6 +30,10 @@ class VerdictTest {
   private int events = 10;
   private boolean blind;
   private double lag;
+  private boolean withRequestLog = true;
+  private int requests = 100;
+  private int missing = 1;
+  private double requestLag;
 
   @BeforeEach
   void startStub() throws IOException {
@@ -40,9 +44,16 @@ class VerdictTest {
           byte[] body =
               """
               {"startedAt": "%s", "checksRun": %d, "eventsChecked": %d, "violations": %d,
-               "blind": %s, "feedLagSeconds": %s, "secondsSinceLastCheck": 0.01}
+               "blind": %s, "feedLagSeconds": %s, "secondsSinceLastCheck": 0.01, "wire": %s}
               """
-                  .formatted(startedAt, checks.incrementAndGet(), events, violations, blind, lag)
+                  .formatted(
+                      startedAt,
+                      checks.incrementAndGet(),
+                      events,
+                      violations,
+                      blind,
+                      lag,
+                      withRequestLog ? requestLog() : null)
                   .getBytes(StandardCharsets.UTF_8);
           exchange.sendResponseHeaders(status, body.length);
           try (OutputStream out = exchange.getResponseBody()) {
@@ -51,7 +62,14 @@ class VerdictTest {
         });
     server.start();
     URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-    api = new Api(base, base);
+    api = new Api(base);
+  }
+
+  private String requestLog() {
+    return """
+    {"attempts": %d, "missing": %d, "lagSeconds": %s}
+    """
+        .formatted(requests, missing, requestLag);
   }
 
   @AfterEach
@@ -64,12 +82,38 @@ class VerdictTest {
     Verdict.Before before = Verdict.Before.read(api);
     violations += 2;
     events += 86;
+    requests += 203;
 
     Verdict verdict = Verdict.await(api, before, PATIENCE);
 
     assertThat(verdict.given()).isTrue();
     assertThat(verdict.newViolations()).isEqualTo(2);
     assertThat(verdict.eventsChecked()).isEqualTo(86);
+    assertThat(verdict.requestsRead()).isEqualTo(203);
+  }
+
+  @Test
+  void noVerdictWhileRequestsOfTheAttackAreUnread() throws Exception {
+    Verdict.Before before = Verdict.Before.read(api);
+    requestLag = 5;
+
+    assertThat(Verdict.await(api, before, PATIENCE).obstacle()).contains("not read every request");
+  }
+
+  @Test
+  void noVerdictWhenRequestsAreMissingFromTheLog() throws Exception {
+    Verdict.Before before = Verdict.Before.read(api);
+    missing += 2;
+
+    assertThat(Verdict.await(api, before, PATIENCE).obstacle()).contains("2 requests are missing");
+  }
+
+  @Test
+  void auditorWithoutARequestLogCanStillJudge() throws Exception {
+    withRequestLog = false;
+    Verdict.Before before = Verdict.Before.read(api);
+
+    assertThat(Verdict.await(api, before, PATIENCE).given()).isTrue();
   }
 
   @Test

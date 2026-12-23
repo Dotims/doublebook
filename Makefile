@@ -45,8 +45,8 @@ down: $(ENV_FILE) ## Stop the stack and delete its data
 e2e: web/node_modules ## Test the page in a browser, on a computer and a phone ("make up" first)
 	cd web && npx playwright install chromium && npm run e2e
 
-attack: ## Run every attack scenario against the local stack
-	attacker/build/install/attacker/bin/attacker all
+attack: $(ENV_FILE) ## Run every attack scenario against the local stack
+	$(COMPOSE) run --rm --no-deps attacker all --target http://edge:18080
 
 bench: ## Compare ways to claim a seat (BENCH_ARGS="--reps 1 --seconds 0.3" for a quick look)
 	$(GRADLE) :bench:installDist

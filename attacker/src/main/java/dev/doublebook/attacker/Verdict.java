@@ -4,10 +4,21 @@ import java.time.Duration;
 import tools.jackson.databind.JsonNode;
 
 /** What the auditor says about one run of the kit, or the reason why it cannot say anything. */
-record Verdict(String obstacle, int newViolations, long eventsChecked, double lastCheckSecondsAgo) {
+record Verdict(
+    String obstacle,
+    int newViolations,
+    long eventsChecked,
+    long requestsRead,
+    double lastCheckSecondsAgo) {
 
   /** The auditor's totals before the attack. They are subtracted from the totals after it. */
-  record Before(boolean known, String startedAt, int violations, long eventsChecked) {
+  record Before(
+      boolean known,
+      String startedAt,
+      int violations,
+      long eventsChecked,
+      long requestsRead,
+      long requestsMissing) {
 
     static Before read(Api api) {
       Api.Reply reply = api.auditStatus();
@@ -15,7 +26,9 @@ record Verdict(String obstacle, int newViolations, long eventsChecked, double la
           reply.ok(),
           reply.body().path("startedAt").asString(""),
           reply.body().path("violations").asInt(0),
-          reply.body().path("eventsChecked").asLong(0));
+          reply.body().path("eventsChecked").asLong(0),
+          reply.body().path("wire").path("attempts").asLong(0),
+          reply.body().path("wire").path("missing").asLong(0));
     }
   }
 
@@ -44,6 +57,7 @@ record Verdict(String obstacle, int newViolations, long eventsChecked, double la
             null,
             body.path("violations").asInt() - before.violations(),
             body.path("eventsChecked").asLong() - before.eventsChecked(),
+            body.path("wire").path("attempts").asLong(0) - before.requestsRead(),
             body.path("secondsSinceLastCheck").asDouble());
       }
       if (System.nanoTime() - attackEnd > patience.toNanos()) {
@@ -68,6 +82,14 @@ record Verdict(String obstacle, int newViolations, long eventsChecked, double la
     if (body.path("feedLagSeconds").asDouble() > 0 && oldestUnread >= sinceAttack) {
       return "it has not read every event of the attack";
     }
+    JsonNode requests = body.path("wire");
+    long missing = requests.path("missing").asLong(0) - before.requestsMissing();
+    if (missing > 0) {
+      return missing + " requests are missing from its log";
+    }
+    if (requests.path("lagSeconds").asDouble(0) >= sinceAttack) {
+      return "it has not read every request of the attack";
+    }
     if (body.path("blind").asBoolean()) {
       return "it is blind";
     }
@@ -75,6 +97,6 @@ record Verdict(String obstacle, int newViolations, long eventsChecked, double la
   }
 
   private static Verdict none(String obstacle) {
-    return new Verdict(obstacle, 0, 0, 0);
+    return new Verdict(obstacle, 0, 0, 0, 0);
   }
 }

@@ -259,7 +259,7 @@ function Results(props: {
 
 function Ruling({ run }: { run: Run }) {
   if (!run.verdict) return <p className="ruling muted">The auditor is still checking.</p>;
-  const { obstacle, newViolations, eventsChecked, secondsAfterTheRace } = run.verdict;
+  const { obstacle, newViolations, eventsChecked, requestsRead, secondsAfterTheRace } = run.verdict;
   if (obstacle) {
     return <p className="ruling">No verdict: the auditor says {obstacle}.</p>;
   }
@@ -274,8 +274,8 @@ function Ruling({ run }: { run: Run }) {
   return (
     <p className="ruling">
       <strong>Sold once.</strong> The auditor, a separate program with its own copy of the rules,
-      checked {plural(eventsChecked, "new event")} within {secondsAfterTheRace.toFixed(1)} s of the
-      race and found nothing wrong.
+      read {plural(requestsRead, "answer")} and {plural(eventsChecked, "change")} of seats within{" "}
+      {secondsAfterTheRace.toFixed(1)} s of the race and found nothing wrong.
     </p>
   );
 }

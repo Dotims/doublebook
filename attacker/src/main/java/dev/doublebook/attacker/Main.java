@@ -22,23 +22,22 @@ public final class Main {
 
   public static void main(String[] args) throws Exception {
     String scenario = args.length > 0 ? args[0] : "all";
-    URI core = URI.create(option(args, "--target", "http://localhost:18081"));
-    URI auditor = URI.create(option(args, "--auditor", "http://localhost:18082"));
+    URI target = URI.create(option(args, "--target", "http://localhost:18080"));
     int buyers = Integer.parseInt(option(args, "--buyers", "200"));
-    if (core.getHost() == null || auditor.getHost() == null) {
-      System.err.println("--target and --auditor must be URLs such as http://localhost:18081");
+    if (target.getHost() == null) {
+      System.err.println("--target must be a URL such as http://localhost:18080");
       System.exit(2);
     }
-    if (!isLocal(core) && !"yes".equals(System.getenv("DOUBLEBOOK_I_OWN_THE_TARGET"))) {
+    if (!isLocal(target) && !"yes".equals(System.getenv("DOUBLEBOOK_I_OWN_THE_TARGET"))) {
       System.err.println(
           "Refusing to attack "
-              + core.getHost()
+              + target.getHost()
               + ". The kit only targets an instance you run."
               + " Set DOUBLEBOOK_I_OWN_THE_TARGET=yes if this host is yours.");
       System.exit(2);
     }
 
-    Api api = new Api(core, auditor, System.getenv("DOUBLEBOOK_ATTACK_KEY"));
+    Api api = new Api(target, System.getenv("DOUBLEBOOK_ATTACK_KEY"));
     Scenarios scenarios = new Scenarios(api);
     if (scenario.equals("serve")) {
       serve(args, api, scenarios);
@@ -78,9 +77,13 @@ public final class Main {
       System.exit(exitCode(results, 0, false));
     }
     System.out.printf(
-        "auditor        %d new violations after %d attempts (events checked: %d, last check %.1f s"
-            + " ago)%n",
-        verdict.newViolations(), attempts, verdict.eventsChecked(), verdict.lastCheckSecondsAgo());
+        "auditor        %d new violations after %d attempts (requests read: %d, seat events"
+            + " checked: %d, last check %.1f s ago)%n",
+        verdict.newViolations(),
+        attempts,
+        verdict.requestsRead(),
+        verdict.eventsChecked(),
+        verdict.lastCheckSecondsAgo());
     if (verdict.newViolations() > 0) {
       for (var violation : api.auditViolations().body()) {
         System.out.printf(

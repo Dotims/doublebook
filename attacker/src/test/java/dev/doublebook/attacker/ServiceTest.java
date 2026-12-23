@@ -65,7 +65,7 @@ class ServiceTest {
                     + "}"));
     core.start();
     URI base = URI.create("http://127.0.0.1:" + core.getAddress().getPort());
-    Api api = new Api(base, base);
+    Api api = new Api(base);
     service = new Service(api, new Bot(new Scenarios(api), 1), 0);
     address = URI.create("http://127.0.0.1:" + service.start());
   }

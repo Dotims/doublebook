@@ -23,7 +23,8 @@ export function Bot() {
       <h2>The bot never stops</h2>
       <p className="lead">
         Between visitors the sale is attacked by its own bot, one attack every 10 seconds. The
-        auditor reads the history of every seat and looks for a seat with 2 owners.
+        auditor compares what every buyer was told with the database and looks for a seat with 2
+        owners.
       </p>
       <dl className="totals">
         <div>
@@ -35,8 +36,8 @@ export function Bot() {
           <dd className="big">{bot ? count(bot.broken) : "..."}</dd>
         </div>
         <div>
-          <dt>seat events checked by the auditor</dt>
-          <dd className="big">{audit ? count(audit.eventsChecked) : "..."}</dd>
+          <dt>requests for seats so far, by everybody</dt>
+          <dd className="big">{audit?.wire ? count(audit.wire.attempts) : "..."}</dd>
         </div>
         <div data-broken={audit && audit.violations > 0 ? "true" : undefined}>
           <dt>broken rules found</dt>
@@ -81,5 +82,12 @@ const unanswered = (attacks: number) =>
 function freshness(audit: AuditStatus): string {
   if (audit.blind) return "The auditor cannot read the history right now, so it makes no claims.";
   const seconds = Math.max(1, Math.round(audit.secondsSinceLastCheck));
-  return `Last check ${plural(seconds, "second")} ago, ${count(audit.checksRun)} checks so far.`;
+  const missing = audit.wire?.missing ?? 0;
+  return [
+    `Last check ${plural(seconds, "second")} ago.`,
+    `${plural(audit.eventsChecked, "change")} of seats so far.`,
+    missing > 0 && `${plural(missing, "request")} left no record and could not be checked.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
