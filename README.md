@@ -1,51 +1,72 @@
 # doublebook
 
-A concert ticket sale engine that anyone may try to break: buy a taken seat, or the same seat twice. An independent auditor checks the written invariants while the sale runs, and every successful break becomes a public report with a fix and a regression test.
+A concert ticket sale that anyone may try to break: buy a taken seat, or the same seat twice. An independent auditor checks the written rules while the sale runs, and every successful break becomes a public report with a fix and a regression test.
 
-Status: under construction. Stage 1 of the [plan](docs/plan.md) runs end to end on one machine: the sale core, the auditor, a command-line attack kit, and a deliberately broken core that the auditor has to catch. There is no public instance yet, and this file makes no performance claims.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/race-dark.webp">
+  <img src="docs/images/race-light.webp" alt="The result of a race: 200 buyers asked for one seat at the same moment. One of them got it. The others are split into those who stood in line for it and those who found it taken.">
+</picture>
+
+Status: under construction. Stage 2 of the [plan](docs/plan.md) runs end to end on one machine: the sale with a live seat map, an attack console in the browser, a bot that keeps attacking, the auditor, and a deliberately broken core that the auditor has to catch. There is no public instance yet, and this file makes no performance claims.
 
 ## Try it yourself
 
-You need Docker with Compose, Java 25, `make` and `openssl`.
+You need Docker with Compose, Java 25, Node 22.12 or newer, `make` and `openssl`.
 
 ```sh
-make up       # PostgreSQL 19, the core and the auditor in containers
-make attack   # 4 attack scenarios, then the auditor's verdict
+make up       # builds everything and starts 6 containers, then open http://localhost:18080
+make attack   # 4 attack scenarios from the command line, then the auditor's verdict
 make judge    # the same race against a broken core, which the auditor has to catch
 ```
+
+On the page you can send up to 500 buyers at one seat and see what happened to every request. You can buy a seat on the live map while the bot and a few simulated buyers use the same sale. There is also a short Python script to copy as a start for an attack of your own.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hall-dark.webp">
+  <img src="docs/images/hall-light.webp" alt="The live seat map with 5,000 seats in five sections around a stage. Sold seats are grey, and seats that somebody is deciding about are marked.">
+</picture>
 
 `make attack` printed this on 2026-12-23 ([report](docs/reports/2026-12-23-attack-kit.md)):
 
 ```
-race-one-seat  held    1 holds granted of 200, 1 purchases of 3, losers: {409 SEATS_TAKEN=199}
-replay         held    50 copies: 1 distinct holds, 1 distinct purchases, 1 tickets, reused key: 422
-steal-hold     held    foreign token answered [404, 404], altered tokens [401, 401, 401, 401, 401, 401], owner bought: true, thief tickets: 0
-sweep          held    200 buyers, 40 seats: 40 purchases, 40 tickets on 40 distinct seats
-auditor        0 new violations after 1352 attempts (events checked: 86, last check 0.1 s ago)
+race-one-seat  held     1 holds granted of 200, 1 purchases of 3, losers: {409 SEATS_TAKEN=199}
+replay         held     50 copies: 1 distinct holds, 1 distinct purchases, 1 tickets, reused key: 422
+steal-hold     held     foreign token answered [404, 404], altered tokens [401, 401, 401, 401, 401, 401], owner bought: true, thief tickets: 0
+sweep          held     200 buyers, 40 seats: 40 purchases, 40 tickets on 40 distinct seats
+auditor        0 new violations after 1355 attempts (events checked: 111, last check 0.0 s ago)
 ```
 
-Each line is one scenario and what the API let through. The last line is the auditor's verdict. The kit waits until the auditor has completed 2 more checks, so at least 1 of them started after the last attack request, and until it has read every event of the attack. If that takes longer than 30 seconds, or if the auditor is blind or was restarted, the kit prints `no verdict` with the reason and exits with status 3. `make down` stops the stack and deletes its data.
+Each line is one scenario and what the API let through. The last line is the auditor's verdict. The kit waits until the auditor has completed 2 more checks, so at least 1 of them started after the last attack request, and until it has read every event of the attack. If that takes longer than 30 seconds, or if the auditor is blind or was restarted, the kit prints `no verdict` with the reason. `make down` stops the stack and deletes its data.
 
-The kit attacks `localhost` only. It refuses any other host unless you set `DOUBLEBOOK_I_OWN_THE_TARGET=yes`. A scenario counts as broken when any of its requests gets a 5xx answer or no answer at all.
+A scenario ends in one of 3 ways. `broken` means that at least 1 answer contradicts the rule. `held` means that every request was answered and every answer fits. Everything else is `unclear`, for example when the core gave errors or no answer. The kit exits with 1 if anything was broken, with 3 if something could not be judged, and with 0 only if everything held.
+
+The kit attacks `localhost` only. It refuses any other host unless you set `DOUBLEBOOK_I_OWN_THE_TARGET=yes`.
 
 ## What is promised
 
 [docs/spec/invariants.md](docs/spec/invariants.md) is the contract. It lists 12 invariants and says, for each one, how it classically breaks, what enforces it, what audits it and which attack goes after it. The last table in that file shows what is in place today.
 
-Right now I1 (a seat has at most 1 valid ticket), I2 (a seat has at most 1 live hold) and I3 (an event never sells more tickets than it has seats) are enforced, audited and attacked. I6 (holds end) is enforced and audited, apart from the payment extension, which does not exist yet. I7 and I8 (a repeated request has one effect, only the owner can act) are enforced and tested. Their independent audit needs a request log outside the core, which stage 2 adds. Everything about payments belongs to stage 3.
+Right now I1 (a seat has at most 1 valid ticket), I2 (a seat has at most 1 live hold) and I3 (an event never sells more tickets than it has seats) are enforced, audited and attacked. I6 (holds end) is enforced and audited, apart from the payment extension, which does not exist yet. I7 and I8 (a repeated request has one effect, only the owner can act) are enforced and tested. Their independent audit needs a record of requests kept outside the core. The edge already writes one, and the auditor does not read it yet. Everything about payments belongs to stage 3.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  kit[attack kit] -->|HTTP| core
+  visitor[browser or script] -->|page and API| edge
+  bot[attack service] -->|attacks| edge
+  edge -->|plain API paths only| core
   core -->|guarded UPDATE and event row, one statement| pg[(PostgreSQL 19)]
+  core -->|committed seat events| kafka[(Kafka)]
+  edge -->|every write and its answer| kafka
+  kafka -->|seat events| edge
+  edge -->|live seat map| visitor
   auditor -->|read-only role: state queries, event feed| pg
   auditor -->|violations and frozen evidence| audit[(schema audit)]
-  kit -->|verdict| auditor
 ```
 
 - The core changes a seat only through a guarded `UPDATE` on the seat row and writes a domain event in the same statement. Seat rows are locked in seat order, every deadline comes from the database clock, and selling a seat never reads the clock. A request for a seat that is already taken is refused by 1 read, before anything is written.
+- The edge is the only public service. It serves the page, limits requests per address, can switch the challenge off, and records every request that can change something together with its answer. It has no access to the database.
+- Seat events reach the live map through an outbox. The core writes an event row with every change, and a relay publishes committed rows to Kafka. A stopped broker delays the map and never stops the sale.
 - The auditor is a separate process with its own database role. It shares no code with the core, and the build fails if it ever depends on it. Every second it runs 7 state queries and replays new seat events through its own model of a seat. On a violation it copies the evidence and writes an incident draft.
 - The `lab` module holds a naive check-then-act version of the sale path and ships in no image. `JudgeTest` runs the same race against both versions. The auditor has to find nothing in the real core and a double sale in the broken one.
 
@@ -64,8 +85,13 @@ More in [architecture](docs/architecture.md).
 | `EventFeedTest` | The auditor's reader on a real PostgreSQL: late commits are not skipped, a backlog behind an open transaction is measured, a long history arrives in pages, a failed read is repeated. |
 | `AuditorChecksTest` | Sabotage by hand on the real schema. Each of the 7 state queries is triggered at least once, and no other check may fire. A violation survives a failed check and a restart, and is counted again only when it happens again. |
 | `JudgeTest` | The auditor catches the broken core, stays silent on the real one and calls itself blind while an open transaction hides new events. |
+| `OutboxRelayTest` | On a real Kafka: the stream ends in the state of the seat table, a sale goes on while the broker is stopped and nothing is lost, and a crash before the cursor moves sends events twice without any effect. |
+| `ProxyTest`, `GuardTest` | What the edge lets through: plain paths, listed headers, small bodies, a limit per address. Every write is recorded without the visitor's token. |
+| `LiveMapTest`, `SeatViewTest` | Every viewer of the map ends with the real state, whatever order the news arrives in. A slow viewer is disconnected and holds up nobody. |
 | Attack kit | The same attacks from outside, over HTTP, judged by the auditor. |
-| `ScenariosTest`, `VerdictTest` | The kit's own logic against a stub server: a scenario fails when the core answers with errors or sells nothing, and there is no verdict from an auditor that has not seen everything. |
+| `ScenariosTest`, `BotTest`, `VerdictTest` | The kit's own logic against a stub server: an outage is neither a success nor a break, and there is no verdict from an auditor that has not seen everything. |
+| `web/src/**/*.test.ts` | The geometry of the hall and the replay of a race: every seat is found where it is drawn, no seat of an open section lies under a panel, a finger gets at least 24 pixels. |
+| `web/e2e` | The page in a real browser, on a computer and a phone: a race, a purchase, a purchase with the keyboard alone, a second visitor who sees a seat change, accessibility rules and contrast in both themes. |
 
 Not done yet: property tests with random interleavings, a checker for the histories clients observe, and fault injection.
 
@@ -82,10 +108,12 @@ Not done yet: property tests with random interleavings, a checker for the histor
 | [0007](docs/decisions/0007-auditor-event-feed.md) | How the auditor reads events without losing any |
 | [0008](docs/decisions/0008-claim-strategy.md) | How a hold claims its seats, chosen after [comparing 9 ways](docs/reports/2026-12-23-claim-strategies.md) |
 | [0009](docs/decisions/0009-event-lifetime.md) | When a sale closes and when its data is deleted |
+| [0010](docs/decisions/0010-outbox-and-broker.md) | How seat events leave the core |
+| [0011](docs/decisions/0011-edge.md) | One public service, and a record kept outside the core |
 
 ## Incidents
 
-No run so far has sold a seat twice in the real core. Every flaw found in the core, in the judge or in the attack kit gets a report with the cause, the fix and a regression test.
+No run so far has sold a seat twice in the real core. Every flaw found in the core, in the judge, in the attack kit or in the edge gets a report with the cause, the fix and a regression test.
 
 | # | What | Found by |
 | --- | --- | --- |
@@ -95,14 +123,18 @@ No run so far has sold a seat twice in the real core. Every flaw found in the co
 | [0004](docs/incidents/0004-auditor-out-of-memory-on-restart.md) | The auditor ran out of memory when it restarted on 300,000 events. | review, then a run in its container |
 | [0005](docs/incidents/0005-violations-the-auditor-could-miss.md) | The auditor could forget a violation, count 2 as 1, or miss a ticket issued to the wrong buyer. | review, then tests |
 | [0006](docs/incidents/0006-altered-token-accepted.md) | The core accepted a session token with a changed last character. It gave no extra access, but invariant I8 forbids it. | review, then a test |
+| [0007](docs/incidents/0007-spelling-bypassed-the-limit.md) | Another spelling of an address got past the limit of requests per address. | tests of the edge |
+| [0008](docs/incidents/0008-outage-reported-as-a-break.md) | The bot counted a restart of the edge as a successful attack. | the counter on the page |
 
 ## Limitations
 
 - Everything runs on one machine. There is no public instance, no load test and no performance number yet.
 - Payment is a stub that succeeds at once. The payment flow and its invariants (I4, I5, I9) are stage 3.
-- I7 has no independent audit until requests are logged outside the core. For I8 the auditor checks only that a ticket goes to the buyer who held the seat.
+- I7 has no independent audit until the auditor reads the record of requests. For I8 the auditor checks only that a ticket goes to the buyer who held the seat.
 - A buyer whose hold has expired cannot start a new hold for that event until the cleanup job has marked the old one, which it does every second. Other buyers are not affected and can take the seats from the deadline on.
-- One person can open many sessions and hold many seats until the holds expire. Limits per address will slow this down without preventing it.
+- One person can open many sessions and hold many seats until the holds expire. The limit per address slows this down without preventing it.
+- The live map can be a moment behind the sale. A seat that looks free may be gone, and the buyer then gets a refusal.
+- `make attack` talks to the core directly. The bot and the visitors go through the edge.
 - A sale and its tickets are deleted about a day after the sale opens, an event made for attacks after 16 to 42 minutes. If the auditor is down for longer than that, it never sees those events.
 - Flyway 12.11 warns that PostgreSQL 19 is newer than the versions it was verified with. The migrations run, and the tests use the same version.
 

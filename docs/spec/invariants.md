@@ -200,7 +200,7 @@ void(k)           Sold(k, _)                 -> Free
 
 ## What is in place today
 
-Updated with every stage. Last update: 2026-12-23, end of stage 1.
+Updated with every stage. Last update: 2026-12-23, first part of stage 2.
 
 | Invariant | Enforced | Audited by | Attacked by |
 | --- | --- | --- | --- |
@@ -209,8 +209,8 @@ Updated with every stage. Last update: 2026-12-23, end of stage 1.
 | I3 | yes | count per event | `sweep` |
 | I6 (a) | yes | seat model: a takeover is legal only after the deadline | not in the kit yet, covered by a test |
 | I6 (b) | the `T_max` bound; no extension exists yet | state query | not yet |
-| I7 | yes | not yet, it needs the wire log | `replay` |
-| I8 | yes | seat model: a ticket goes to the buyer who held the seat. The rest needs the wire log | `steal-hold` |
+| I7 | yes | not yet. The edge writes the wire log, the auditor does not read it yet | `replay` |
+| I8 | yes | seat model: a ticket goes to the buyer who held the seat. The rest needs the wire log too | `steal-hold` |
 | I12 | yes, against the event table | version gaps and reuse, events held back by an open transaction. A seat that changed without an event would go unnoticed | not yet |
 
 I4, I5, I9, I10 and I11 belong to later stages and nothing here claims them.
