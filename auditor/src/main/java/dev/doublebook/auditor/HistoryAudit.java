@@ -1,0 +1,88 @@
+package dev.doublebook.auditor;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** Replays each seat's events in version order through the seat model. */
+final class HistoryAudit {
+
+  private record SeatKey(long eventId, int seatNo) {}
+
+  private static final class Track {
+    final SeatModel model = new SeatModel();
+    final TreeMap<Long, SeatEvent> waiting = new TreeMap<>();
+    long nextVersion = 1;
+    Instant gapSince;
+  }
+
+  private final Map<SeatKey, Track> seats = new HashMap<>();
+  private final Duration gapGrace;
+  private long applied;
+
+  HistoryAudit(Duration gapGrace) {
+    this.gapGrace = gapGrace;
+  }
+
+  List<Finding> accept(List<SeatEvent> events, Instant now) {
+    List<Finding> findings = new ArrayList<>();
+    for (SeatEvent event : events) {
+      Track track =
+          seats.computeIfAbsent(new SeatKey(event.eventId(), event.seatNo()), k -> new Track());
+      if (event.seatVersion() < track.nextVersion
+          || track.waiting.containsKey(event.seatVersion())) {
+        findings.add(
+            Finding.onSeat(
+                "I12",
+                "history/version-reused",
+                event,
+                "Seat version " + event.seatVersion() + " appears twice"));
+        continue;
+      }
+      track.waiting.put(event.seatVersion(), event);
+      drain(track, findings);
+    }
+    return findings;
+  }
+
+  /** Seats whose next event has been missing for longer than the grace period. */
+  List<Finding> gaps(Instant now) {
+    List<Finding> findings = new ArrayList<>();
+    for (Track track : seats.values()) {
+      if (track.waiting.isEmpty()) {
+        track.gapSince = null;
+      } else if (track.gapSince == null) {
+        track.gapSince = now;
+      } else if (Duration.between(track.gapSince, now).compareTo(gapGrace) > 0) {
+        findings.add(
+            Finding.onSeat(
+                "I12",
+                "history/missing-event",
+                track.waiting.firstEntry().getValue(),
+                "Seat version " + track.nextVersion + " never arrived"));
+      }
+    }
+    return findings;
+  }
+
+  long applied() {
+    return applied;
+  }
+
+  int seatsTracked() {
+    return seats.size();
+  }
+
+  private void drain(Track track, List<Finding> findings) {
+    while (!track.waiting.isEmpty() && track.waiting.firstKey() == track.nextVersion) {
+      SeatEvent next = track.waiting.pollFirstEntry().getValue();
+      track.model.apply(next).ifPresent(findings::add);
+      track.nextVersion++;
+      applied++;
+    }
+  }
+}

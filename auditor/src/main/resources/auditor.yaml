@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: auditor
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:18432/doublebook
+    username: auditor
+    password: ${AUDITOR_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 4
+  flyway:
+    schemas: audit
+    default-schema: audit
+    locations: classpath:db/audit
+server:
+  port: 18082
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+auditor:
+  interval: 1s
+  gap-grace: 10s
+  drafts-dir: var/incident-drafts

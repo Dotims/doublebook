@@ -1,0 +1,132 @@
+package dev.doublebook.auditor;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** Invariants as queries on the core's tables. Each query returns the rows that violate it. */
+final class StateAudit {
+
+  record Check(String id, String invariant, String message, String sql) {}
+
+  static final List<Check> CHECKS =
+      List.of(
+          new Check(
+              "state/two-valid-tickets",
+              "I1",
+              "Seat has more than 1 valid ticket",
+              """
+              SELECT event_id, seat_no,
+                     jsonb_build_object('validTickets', count(*), 'tickets', jsonb_agg(id))::text
+                       AS details
+                FROM ticket
+               WHERE status = 'VALID'
+               GROUP BY event_id, seat_no
+              HAVING count(*) > 1
+              """),
+          new Check(
+              "state/ticket-not-on-seat",
+              "I1",
+              "Valid ticket is not the one its seat points at",
+              """
+              SELECT t.event_id, t.seat_no,
+                     jsonb_build_object('ticket', t.id, 'seatStatus', s.status,
+                                        'seatTicket', s.ticket_id)::text AS details
+                FROM ticket t
+                JOIN seat s ON s.event_id = t.event_id AND s.seat_no = t.seat_no
+               WHERE t.status = 'VALID' AND s.ticket_id IS DISTINCT FROM t.id
+              """),
+          new Check(
+              "state/live-hold-lost-seat",
+              "I2",
+              "Live hold does not own a seat it was given",
+              """
+              SELECT h.event_id, n AS seat_no,
+                     jsonb_build_object('hold', h.id, 'seatHold', s.hold_id,
+                                        'seatStatus', s.status)::text AS details
+                FROM hold h
+               CROSS JOIN LATERAL unnest(h.seat_nos) AS n
+                JOIN seat s ON s.event_id = h.event_id AND s.seat_no = n
+               WHERE h.status = 'ACTIVE' AND h.expires_at > db_now()
+                 AND s.hold_id IS DISTINCT FROM h.id
+              """),
+          new Check(
+              "state/held-by-ended-hold",
+              "I2",
+              "Seat is held past now by a hold that has ended",
+              """
+              SELECT s.event_id, s.seat_no,
+                     jsonb_build_object('hold', s.hold_id, 'holdStatus', h.status)::text AS details
+                FROM seat s
+                LEFT JOIN hold h ON h.id = s.hold_id
+               WHERE s.status = 'HELD' AND s.held_until > db_now()
+                 AND (h.id IS NULL OR h.status <> 'ACTIVE')
+              """),
+          new Check(
+              "state/oversold",
+              "I3",
+              "Event has more valid tickets than seats",
+              """
+              SELECT e.id AS event_id, NULL::int AS seat_no,
+                     jsonb_build_object('validTickets', t.valid, 'seats', s.total)::text AS details
+                FROM event e
+                JOIN LATERAL (SELECT count(*) AS valid FROM ticket
+                               WHERE event_id = e.id AND status = 'VALID') t ON true
+                JOIN LATERAL (SELECT count(*) AS total FROM seat WHERE event_id = e.id) s ON true
+               WHERE t.valid > s.total
+              """),
+          new Check(
+              "state/deadline-beyond-max",
+              "I6",
+              "Hold deadline is later than creation plus the maximum lifetime",
+              """
+              SELECT h.event_id, h.seat_nos[1] AS seat_no,
+                     jsonb_build_object('hold', h.id, 'createdAt', h.created_at,
+                                        'expiresAt', h.expires_at)::text AS details
+                FROM hold h
+                JOIN event e ON e.id = h.event_id
+               WHERE h.expires_at > h.created_at + make_interval(secs => e.max_ttl_s)
+              """),
+          new Check(
+              "state/backstop-missing",
+              "I1",
+              "A unique index that backs an invariant is missing or invalid",
+              """
+              SELECT NULL::bigint AS event_id, NULL::int AS seat_no,
+                     jsonb_build_object('index', expected.name)::text AS details
+                FROM (VALUES ('ticket_one_valid_per_seat'), ('hold_one_live_per_buyer'))
+                       AS expected(name)
+               WHERE NOT EXISTS (
+                       SELECT 1
+                         FROM pg_index i
+                         JOIN pg_class c ON c.oid = i.indexrelid
+                        WHERE c.relname = expected.name AND i.indisunique AND i.indisvalid)
+              """));
+
+  private final JdbcClient jdbc;
+
+  StateAudit(JdbcClient jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  List<Finding> run() {
+    List<Finding> findings = new ArrayList<>();
+    for (Check check : CHECKS) {
+      jdbc.sql(check.sql() + " LIMIT 100")
+          .query((rs, n) -> {
+            Long eventId = rs.getObject("event_id", Long.class);
+            Integer seatNo = rs.getObject("seat_no", Integer.class);
+            String details = rs.getString("details");
+            String subject =
+                eventId == null
+                    ? details
+                    : "event " + eventId + (seatNo == null ? "" : " seat " + seatNo);
+            return new Finding(
+                check.invariant(), check.id(), subject, eventId, seatNo, check.message(), details);
+          })
+          .list()
+          .forEach(findings::add);
+    }
+    return findings;
+  }
+}

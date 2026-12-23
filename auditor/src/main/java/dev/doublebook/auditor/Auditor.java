@@ -1,0 +1,72 @@
+package dev.doublebook.auditor;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** The judge. It needs only a connection with the auditor role, no Spring context. */
+public final class Auditor {
+
+  public record Status(
+      Instant startedAt,
+      Instant lastCheckAt,
+      Double secondsSinceLastCheck,
+      long checksRun,
+      long eventsChecked,
+      int seatsTracked,
+      int stateChecks,
+      int violations,
+      boolean blind) {}
+
+  private final EventFeed feed;
+  private final HistoryAudit history;
+  private final StateAudit state;
+  private final ViolationStore store;
+  private final Instant startedAt = Instant.now();
+
+  private volatile Instant lastCheckAt;
+  private volatile long checksRun;
+  private volatile boolean blind;
+
+  public Auditor(JdbcClient jdbc, Path draftsDir, Duration gapGrace) {
+    this.feed = new EventFeed(jdbc);
+    this.history = new HistoryAudit(gapGrace);
+    this.state = new StateAudit(jdbc);
+    this.store = new ViolationStore(jdbc, draftsDir);
+  }
+
+  /** One full check: new events through the seat model, then every state query. */
+  public synchronized List<Finding> runOnce() {
+    Instant now = Instant.now();
+    List<Finding> findings = new ArrayList<>(history.accept(feed.poll(), now));
+    List<Finding> gaps = history.gaps(now);
+    blind = !gaps.isEmpty();
+    findings.addAll(gaps);
+    findings.addAll(state.run());
+    List<Finding> fresh = findings.stream().filter(store::record).toList();
+    lastCheckAt = Instant.now();
+    checksRun++;
+    return fresh;
+  }
+
+  public Status status() {
+    Instant last = lastCheckAt;
+    return new Status(
+        startedAt,
+        last,
+        last == null ? null : Duration.between(last, Instant.now()).toMillis() / 1000.0,
+        checksRun,
+        history.applied(),
+        history.seatsTracked(),
+        StateAudit.CHECKS.size(),
+        store.count(),
+        blind);
+  }
+
+  public List<ViolationStore.Violation> violations() {
+    return store.all();
+  }
+}
