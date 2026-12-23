@@ -15,7 +15,7 @@ The "Since" line under each invariant names the plan stage that delivers its enf
 | Payment | The payment provider's record for a purchase. The provider's ledger is the truth about money. |
 | Ticket | Proof that a buyer owns a seat. It is valid or void. |
 | Buyer | A pseudonymous session. There are no accounts and no personal data. |
-| Attempt | One state-changing request that reached the public API, counted at the edge. |
+| Attempt | One request to hold, buy or give back a seat that the edge has passed on, whatever became of it. |
 | Database time | The PostgreSQL server clock, read through the SQL function `db_now()`. Every deadline is computed and compared there, so application clocks never decide who gets a seat. |
 
 ## Parameters
@@ -44,7 +44,7 @@ At every instant each seat has at most 1 valid ticket.
 
 - How it classically breaks: two transactions both read "free" and both write "sold".
 - Enforced by: the conversion from held to sold is a single conditional `UPDATE` that changes the seat only if it still carries this hold. A partial unique index on valid tickets per seat is the backstop if the application logic is wrong.
-- Audited by: a state query for seats with more than 1 valid ticket, the seat model replaying the event stream, the wire log (two success answers granting one seat with no void between them), and a check that the unique index still exists.
+- Audited by: a state query for seats with more than 1 valid ticket, the seat model replaying the event stream, the wire log (2 different tickets promised for one seat), and a check that the unique index still exists.
 - Attacked by: `race-one-seat`, `expired-hold-race`, `refund-race`, `capacity-sweep`.
 - Since: stage 1.
 
@@ -54,7 +54,7 @@ At every instant each seat has at most 1 live hold, and a ticket is only ever is
 
 - How it classically breaks: an expired hold is given to a second buyer while the first buyer's payment is still on its way, and both end up with the seat.
 - Enforced by: claiming is a conditional `UPDATE` guarded by "free, or held with a deadline in the past". Taking over an expired hold moves the seat to the new hold in that one statement. The old hold's own row is marked expired by the cleanup job, because touching it here would break the lock order (see [decision 0004](../decisions/0004-lock-order.md)).
-- Audited by: state query for seats referenced by 2 live holds, seat model (a `SeatHeld` on a seat whose current hold has not ended), wire log.
+- Audited by: state query for seats referenced by 2 live holds, seat model (a `SeatHeld` on a seat whose current hold has not ended).
 - Attacked by: `race-one-seat`, `expired-hold-race`, `multi-seat-overlap`.
 - Since: stage 1.
 
@@ -105,7 +105,7 @@ All requests of one buyer that carry the same `Idempotency-Key` cause at most 1 
 
 - How it classically breaks: the client times out, retries, and the server runs the purchase a second time.
 - Enforced by: the idempotency record is inserted in the same transaction as the effect, under a unique key on buyer and key.
-- Audited by: wire log (same buyer and key must map to the same resource id), state query for 2 effects that share a key.
+- Audited by: wire log (requests with the same session and key must get the same result, and the answer must fit the request).
 - Attacked by: `replay`, `replay-concurrent`, `key-reuse`, `connection-abort`.
 - Since: stage 1.
 
@@ -114,7 +114,7 @@ All requests of one buyer that carry the same `Idempotency-Key` cause at most 1 
 An operation on a hold, purchase or ticket takes effect only if the request carries a valid token of its owner. Requests with a missing, expired, forged or altered token have no effect.
 
 - Enforced by: signature and expiry checks before any handler runs, and the owner's id is part of the `WHERE` clause of every write.
-- Audited by: wire log joined with the event stream (every effect must trace back to a request made by the owner).
+- Audited by: wire log (a token that worked was handed out by the edge and had not expired, and the hold or ticket belongs to its buyer), seat model (a ticket goes to the buyer who held the seat).
 - Attacked by: `steal-hold`, `tamper-token`, `expired-token`.
 - Since: stage 1.
 
@@ -144,7 +144,7 @@ If the API answered that a hold was created or a ticket was issued, the database
 
 - How it classically breaks: the response is sent before the transaction commits, or the commit is acknowledged before it is durable.
 - Enforced by: responses are written after commit, and PostgreSQL runs with synchronous commit.
-- Audited by: every success in the wire log must have a matching event, live and after fault injection.
+- Audited by: every success in the wire log must have its hold, ticket or release in the database, for as long as the event exists, live and after fault injection.
 - Attacked by: `kill-database`, `kill-core`, `partition-database`, `connection-abort`.
 - Since: stage 2 live, stage 3 under faults.
 
@@ -152,7 +152,7 @@ If the API answered that a hold was created or a ticket was issued, the database
 
 ### I12. Audit integrity
 
-Every committed state change writes exactly one event in the same transaction, events of one seat carry consecutive versions, and the auditor sees all of them. If the auditor finds a gap it cannot close within the grace period, it reports itself blind. It does the same when committed events stay out of its reach behind an open transaction for longer than the grace period. It never reports 0 violations over data it has not seen.
+Every committed state change writes exactly one event in the same transaction, events of one seat carry consecutive versions, and the auditor sees all of them. If the auditor finds a gap it cannot close within the grace period, it reports itself blind. It does the same when committed events stay out of its reach behind an open transaction for longer than the grace period. The same goes for the wire log: attempts that never reached it are counted in public. It never reports 0 violations over data it has not seen.
 
 A blind auditor is reported in its own category on the evidence page. Blinding the judge is a finding and gets an incident report.
 
@@ -200,20 +200,21 @@ void(k)           Sold(k, _)                 -> Free
 
 ## What is in place today
 
-Updated with every stage. Last update: 2026-12-23, first part of stage 2.
+Updated with every stage. Last update: 2026-12-23, end of stage 2.
 
 | Invariant | Enforced | Audited by | Attacked by |
 | --- | --- | --- | --- |
-| I1 | yes | state queries, seat model, index check | `race-one-seat`, `sweep` |
+| I1 | yes | state queries, seat model, index check, wire log | `race-one-seat`, `sweep` |
 | I2 | yes | state queries, seat model | `race-one-seat` |
 | I3 | yes | count per event | `sweep` |
 | I6 (a) | yes | seat model: a takeover is legal only after the deadline | not in the kit yet, covered by a test |
 | I6 (b) | the `T_max` bound; no extension exists yet | state query | not yet |
-| I7 | yes | not yet. The edge writes the wire log, the auditor does not read it yet | `replay` |
-| I8 | yes | seat model: a ticket goes to the buyer who held the seat. The rest needs the wire log too | `steal-hold` |
-| I12 | yes, against the event table | version gaps and reuse, events held back by an open transaction. A seat that changed without an event would go unnoticed | not yet |
+| I7 | yes | wire log | `replay` |
+| I8 | yes | wire log, seat model. An effect that no request explains is found only if its answer was recorded | `steal-hold` |
+| I11 | yes | wire log | not yet, it takes crashes in the middle of a request |
+| I12 | yes, against the event table | version gaps and reuse, events held back by an open transaction, attempts missing from the wire log. A seat that changed without an event would go unnoticed | not yet |
 
-I4, I5, I9, I10 and I11 belong to later stages and nothing here claims them.
+I4, I5, I9 and I10 belong to later stages and nothing here claims them.
 
 ## Out of scope
 

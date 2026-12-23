@@ -27,11 +27,10 @@ flowchart LR
   core -->|relay: committed rows, in order| seat[topic seat-events]
   seat --> edge
   edge -->|every write with its answer| wire[topic wire-log]
+  wire -->|what visitors were told| auditor
   auditor -->|read-only SQL: state checks, event feed| pg
   auditor -->|findings, frozen evidence| audit[(schema audit)]
 ```
-
-The auditor will read `wire-log` next. Until then the topic is written and nobody uses it.
 
 ## Rules of the sale path
 
@@ -61,17 +60,17 @@ Both Kafka topics are kept for 2 days. The broker deletes whole files and starts
 
 Event ids are assigned before commit, so reading "ids greater than the last one seen" can skip a row that commits late. Each event row stores its transaction id. The auditor asks PostgreSQL for the oldest transaction still running and reads only events below that horizon, a page at a time, in the order of transaction id and event id. Events of one seat are put back in order by seat version.
 
+## How the auditor knows what visitors were told
+
+The edge writes every attempt with its answer to the topic `wire-log`, under a number that grows by 1, and once a second it writes how many there are. The auditor stores the answers that promised something and compares all of them with the core's tables on every run. From the numbers it knows how much it has not seen, and it says so in public. The position in the topic is stored in the same transaction as the answers ([decision 0012](decisions/0012-answers-compared-with-the-database.md)).
+
 ## Ports on the host
 
 | Port | Use |
 | --- | --- |
 | 18080 | edge: the page and the public API |
-| 18081 | core |
-| 18082 | auditor |
-| 18083 | payment-sim (stage 3) |
 | 18089 | edge, management: health and the kill switch |
-| 18092 | Kafka |
 | 18432 | PostgreSQL |
 | 18000 | web dev server (`npm run dev` in `web/`) |
 
-Every port is bound to 127.0.0.1. In a public deployment only 18080 would be reachable from outside. The attack service has no port on the host, and the edge passes races on to it.
+Every port is bound to 127.0.0.1. In a public deployment only 18080 would be reachable from outside. The core, the auditor, the broker and the attack service have no port on the host. A request that went around the edge would be missing from the evidence, and the auditor would report its session as one that nobody was given.
