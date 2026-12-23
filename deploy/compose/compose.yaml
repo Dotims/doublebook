@@ -23,6 +23,34 @@ services:
     mem_limit: 512m
     cpus: 1.5
 
+  kafka:
+    image: apache/kafka-native:4.4.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://:9092,HOST://:18092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:18092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_SEGMENT_BYTES: 67108864
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_OPTS: -Xmx256m
+    ports:
+      - "127.0.0.1:18092:18092"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9092"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    mem_limit: 512m
+    cpus: 1.0
+
   core:
     build:
       context: ../..
@@ -33,8 +61,11 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/doublebook
       CORE_DB_PASSWORD: ${CORE_DB_PASSWORD:?}
       DOUBLEBOOK_TOKEN_SECRET: ${DOUBLEBOOK_TOKEN_SECRET:?}
+      DOUBLEBOOK_OUTBOX_BOOTSTRAPSERVERS: kafka:9092
     depends_on:
       postgres:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
     ports:
       - "127.0.0.1:18081:18081"
@@ -68,6 +99,55 @@ services:
       timeout: 2s
       retries: 40
     mem_limit: 384m
+    cpus: 1.0
+
+  # The only service that is meant to be public.
+  edge:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        JAR: edge/build/libs/edge-0.1.0.jar
+    environment:
+      DOUBLEBOOK_EDGE_CORE: http://core:18081
+      DOUBLEBOOK_EDGE_AUDITOR: http://auditor:18082
+      DOUBLEBOOK_EDGE_ATTACKER: http://attacker:18084
+      DOUBLEBOOK_EDGE_BOOTSTRAPSERVERS: kafka:9092
+      DOUBLEBOOK_ATTACK_KEY: ${DOUBLEBOOK_ATTACK_KEY:?}
+    depends_on:
+      core:
+        condition: service_healthy
+      auditor:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18080:18080"
+      - "127.0.0.1:18089:18089"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/18080'"]
+      interval: 3s
+      timeout: 2s
+      retries: 40
+    mem_limit: 384m
+    cpus: 1.5
+
+  # Attacks the edge around the clock and runs the races that visitors ask for.
+  attacker:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/attacker.Dockerfile
+    command: ["serve", "--target", "http://edge:18080", "--auditor", "http://edge:18080"]
+    environment:
+      DOUBLEBOOK_I_OWN_THE_TARGET: "yes"
+      DOUBLEBOOK_ATTACK_KEY: ${DOUBLEBOOK_ATTACK_KEY:?}
+    depends_on:
+      edge:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/18084'"]
+      interval: 3s
+      timeout: 2s
+      retries: 40
+    mem_limit: 256m
     cpus: 1.0
 
 volumes:

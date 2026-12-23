@@ -6,7 +6,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -16,7 +19,17 @@ import tools.jackson.databind.json.JsonMapper;
 /** Thin HTTP client for the public API. Every call returns the status and the parsed body. */
 final class Api {
 
-  record Reply(int status, JsonNode body) {
+  /**
+   * The core's Server-Timing header.
+   *
+   * @param start when the core picked the request up, by its own clock. Null if it did not say
+   * @param phases where it spent the time, in milliseconds
+   */
+  record Timing(Instant start, Map<String, Double> phases) {
+    static final Timing UNKNOWN = new Timing(null, Map.of());
+  }
+
+  record Reply(int status, JsonNode body, Timing timing) {
     boolean ok() {
       return status >= 200 && status < 300;
     }
@@ -32,6 +45,7 @@ final class Api {
 
   private final URI core;
   private final URI auditor;
+  private final String attackKey;
   private final AtomicLong failures = new AtomicLong();
   private final HttpClient http =
       HttpClient.newBuilder()
@@ -41,8 +55,14 @@ final class Api {
           .build();
 
   Api(URI core, URI auditor) {
+    this(core, auditor, null);
+  }
+
+  /** The key lets this kit pass the request limit of its own instance. */
+  Api(URI core, URI auditor, String attackKey) {
     this.core = core;
     this.auditor = auditor;
+    this.attackKey = attackKey;
   }
 
   /** Requests that got no answer or a 5xx: neither a success nor a refusal. */
@@ -78,6 +98,10 @@ final class Api {
     return send("DELETE", core, "/api/v1/holds/" + holdId, token, null, null);
   }
 
+  Reply sales() {
+    return send("GET", core, "/api/v1/events", null, null, null);
+  }
+
   Reply seats(long eventId) {
     return send("GET", core, "/api/v1/events/" + eventId + "/seats", null, null, null);
   }
@@ -107,6 +131,9 @@ final class Api {
     if (key != null) {
       request.header("Idempotency-Key", key);
     }
+    if (attackKey != null && !attackKey.isBlank()) {
+      request.header("X-Attack-Key", attackKey);
+    }
     if (json != null && !json.isEmpty()) {
       request.header("Content-Type", "application/json");
     }
@@ -124,13 +151,28 @@ final class Api {
       if (response.statusCode() >= 500) {
         failures.incrementAndGet();
       }
-      return new Reply(response.statusCode(), body);
+      return new Reply(response.statusCode(), body, timing(response));
     } catch (IOException e) {
       failures.incrementAndGet();
-      return new Reply(0, JSON.createObjectNode().put("code", "IO_ERROR"));
+      return new Reply(0, JSON.createObjectNode().put("code", "IO_ERROR"), Timing.UNKNOWN);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException(e);
     }
+  }
+
+  private static Timing timing(HttpResponse<String> response) {
+    Instant start = null;
+    Map<String, Double> phases = new LinkedHashMap<>();
+    for (String metric : response.headers().firstValue("Server-Timing").orElse("").split(", ")) {
+      int duration = metric.indexOf(";dur=");
+      if (duration > 0) {
+        phases.put(
+            metric.substring(0, duration), Double.parseDouble(metric.substring(duration + 5)));
+      } else if (metric.startsWith("start;desc=")) {
+        start = Instant.parse(metric.substring("start;desc=".length()).replace("\"", ""));
+      }
+    }
+    return new Timing(start, phases);
   }
 }

@@ -22,6 +22,7 @@ $(ENV_FILE):
 	  echo "CORE_DB_PASSWORD=$$(openssl rand -hex 24)"; \
 	  echo "AUDITOR_DB_PASSWORD=$$(openssl rand -hex 24)"; \
 	  echo "DOUBLEBOOK_TOKEN_SECRET=$$(openssl rand -hex 32)"; \
+	  echo "DOUBLEBOOK_ATTACK_KEY=$$(openssl rand -hex 24)"; \
 	} > $@
 	@echo "wrote random local secrets to $@"
 

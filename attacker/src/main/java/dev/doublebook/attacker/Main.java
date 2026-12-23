@@ -36,8 +36,12 @@ public final class Main {
       System.exit(2);
     }
 
-    Api api = new Api(core, auditor);
+    Api api = new Api(core, auditor, System.getenv("DOUBLEBOOK_ATTACK_KEY"));
     Scenarios scenarios = new Scenarios(api);
+    if (scenario.equals("serve")) {
+      serve(args, api, scenarios);
+      return;
+    }
     Verdict.Before before = Verdict.Before.read(api);
 
     List<Scenarios.Result> results = new ArrayList<>();
@@ -54,7 +58,8 @@ public final class Main {
       results.add(scenarios.sweep(40, buyers));
     }
     if (results.isEmpty()) {
-      System.err.println("Unknown scenario. Use: all, race-one-seat, replay, steal-hold, sweep");
+      System.err.println(
+          "Unknown scenario. Use: all, race-one-seat, replay, steal-hold, sweep, serve");
       System.exit(2);
     }
     Verdict verdict = Verdict.await(api, before, VERDICT_WAIT);
@@ -72,7 +77,8 @@ public final class Main {
       System.exit(3);
     }
     System.out.printf(
-        "auditor        %d new violations after %d attempts (events checked: %d, last check %.1f s ago)%n",
+        "auditor        %d new violations after %d attempts (events checked: %d, last check %.1f s"
+            + " ago)%n",
         verdict.newViolations(), attempts, verdict.eventsChecked(), verdict.lastCheckSecondsAgo());
     if (verdict.newViolations() > 0) {
       for (var violation : api.auditViolations().body()) {
@@ -85,6 +91,18 @@ public final class Main {
       }
     }
     System.exit(allHeld && verdict.newViolations() == 0 ? 0 : 1);
+  }
+
+  /** Races on request, the bot and a few ordinary visitors, for as long as the process runs. */
+  private static void serve(String[] args, Api api, Scenarios scenarios) throws Exception {
+    Bot bot = new Bot(scenarios, Long.parseLong(option(args, "--bot-pause-ms", "10000")));
+    Crowd crowd = new Crowd(api, Long.parseLong(option(args, "--crowd-pause-ms", "1000")));
+    int port = Integer.parseInt(option(args, "--port", "18084"));
+    Service service = new Service(api, bot, port);
+    System.out.println("listening on " + service.start());
+    service.raceOnce(120);
+    Thread.ofVirtual().start(crowd);
+    bot.run();
   }
 
   private static String option(String[] args, String name, String fallback) {
