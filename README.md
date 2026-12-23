@@ -85,6 +85,7 @@ No run so far has broken an invariant in the real core. When one does, its repor
 | # | What | Found by |
 | --- | --- | --- |
 | [0001](docs/incidents/0001-auditor-gap-timer.md) | The auditor could report a lost event too early. A false alarm that no run triggered. | unit test |
+| [0002](docs/incidents/0002-attack-kit-verdict.md) | The attack kit could print `held` while the core was failing. | review, then a test |
 
 ## Limitations
 
