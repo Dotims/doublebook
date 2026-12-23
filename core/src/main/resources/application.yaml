@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: core
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:18432/doublebook
+    username: core_app
+    password: ${CORE_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 16
+  flyway:
+    default-schema: public
+server:
+  port: 18081
+  shutdown: graceful
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+doublebook:
+  token-secret: ${DOUBLEBOOK_TOKEN_SECRET}
+  token-ttl: 12h
+  arena-enabled: true
+  reaper-interval: 1s

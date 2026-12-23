@@ -1,0 +1,177 @@
+package dev.doublebook.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The public contract as a client sees it: status codes, headers and error codes over HTTP. */
+class ApiContractTest extends IntegrationTest {
+
+  private static final HttpClient HTTP =
+      HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+
+  private record Reply(int status, JsonNode body, HttpHeaders headers) {
+    String code() {
+      return status + " " + body.path("code").asString("");
+    }
+  }
+
+  @Value("${local.server.port}")
+  int port;
+
+  @Test
+  void sessionTakesNoInputAndReturnsAGeneratedPseudonym() throws Exception {
+    Reply session = call("POST", "/api/v1/sessions", null, null, "{\"name\":\"someone\"}");
+
+    assertThat(session.status()).isEqualTo(201);
+    assertThat(session.body().path("pseudonym").asString()).matches("[a-z]+-[a-z]+-\\d{4}");
+    assertThat(session.body().path("token").asString()).contains(".");
+  }
+
+  @Test
+  void visitorHoldsAndBuysASeat() throws Exception {
+    String token = session();
+    long event = arena(4);
+
+    Reply hold = call("POST", holdsOf(event), token, key(), "{\"seats\":[2]}");
+    String holdId = hold.body().path("holdId").asString();
+    Reply purchase = call("POST", "/api/v1/holds/" + holdId + "/checkout", token, key(), null);
+    Reply seats = call("GET", "/api/v1/events/" + event + "/seats", null, null, null);
+    Reply tickets = call("GET", "/api/v1/tickets", token, null, null);
+
+    assertThat(hold.status()).isEqualTo(201);
+    assertThat(hold.headers().firstValue("Idempotent-Replay")).isEmpty();
+    assertThat(purchase.status()).isEqualTo(201);
+    assertThat(purchase.body().path("status").asString()).isEqualTo("PAID");
+    assertThat(purchase.body().path("tickets").size()).isEqualTo(1);
+    assertThat(seats.body().size()).isEqualTo(4);
+    assertThat(seats.body().get(1).path("status").asString()).isEqualTo("SOLD");
+    assertThat(tickets.body().size()).isEqualTo(1);
+  }
+
+  @Test
+  void repeatedRequestIsAnsweredFromTheFirstOne() throws Exception {
+    String token = session();
+    long event = arena(4);
+    String key = key();
+
+    Reply first = call("POST", holdsOf(event), token, key, "{\"seats\":[1]}");
+    Reply again = call("POST", holdsOf(event), token, key, "{\"seats\":[1]}");
+    Reply changed = call("POST", holdsOf(event), token, key, "{\"seats\":[3]}");
+
+    assertThat(first.status()).isEqualTo(201);
+    assertThat(again.status()).isEqualTo(200);
+    assertThat(again.headers().firstValue("Idempotent-Replay")).contains("true");
+    assertThat(again.body().path("holdId").asString())
+        .isEqualTo(first.body().path("holdId").asString());
+    assertThat(changed.code()).isEqualTo("422 IDEMPOTENCY_KEY_REUSED");
+  }
+
+  @Test
+  void missingOrDamagedTokenGets401() throws Exception {
+    String token = session();
+    int dot = token.indexOf('.');
+    char first = token.charAt(dot + 1);
+    String damaged =
+        token.substring(0, dot + 1) + (first == 'A' ? 'B' : 'A') + token.substring(dot + 2);
+
+    assertThat(call("GET", "/api/v1/tickets", null, null, null).code())
+        .isEqualTo("401 UNAUTHORIZED");
+    assertThat(call("GET", "/api/v1/tickets", "not-a-token", null, null).code())
+        .isEqualTo("401 UNAUTHORIZED");
+    assertThat(call("GET", "/api/v1/tickets", damaged, null, null).code())
+        .isEqualTo("401 UNAUTHORIZED");
+    assertThat(call("GET", "/api/v1/tickets", token, null, null).status()).isEqualTo(200);
+  }
+
+  @Test
+  void errorsAreProblemDocumentsWithACode() throws Exception {
+    String owner = session();
+    String other = session();
+    long event = arena(4);
+    String holds = holdsOf(event);
+    String holdId =
+        call("POST", holds, owner, key(), "{\"seats\":[1]}").body().path("holdId").asString();
+
+    Reply taken = call("POST", holds, other, key(), "{\"seats\":[1,2]}");
+
+    assertThat(taken.code()).isEqualTo("409 SEATS_TAKEN");
+    assertThat(taken.body().path("taken").get(0).asInt()).isEqualTo(1);
+    assertThat(taken.headers().firstValue("Content-Type"))
+        .hasValueSatisfying(type -> assertThat(type).startsWith("application/problem+json"));
+    assertThat(call("POST", holds, owner, key(), "{\"seats\":[2]}").code())
+        .isEqualTo("409 HOLD_LIMIT");
+    assertThat(call("POST", holds, other, null, "{\"seats\":[2]}").code())
+        .isEqualTo("400 INVALID_REQUEST");
+    assertThat(call("POST", holds, other, key(), "{\"seats\":[1,2,3,4,5]}").code())
+        .isEqualTo("400 INVALID_REQUEST");
+    assertThat(call("POST", holds, other, key(), "{\"seats\":[null]}").code())
+        .isEqualTo("400 INVALID_REQUEST");
+    assertThat(call("POST", holds, other, key(), "{\"seats\":").code())
+        .isEqualTo("400 INVALID_REQUEST");
+    assertThat(call("POST", holds, other, key(), "{\"seats\":[99]}").code())
+        .isEqualTo("404 SEAT_NOT_FOUND");
+    assertThat(call("POST", holdsOf(999_999), other, key(), "{\"seats\":[1]}").code())
+        .isEqualTo("404 EVENT_NOT_FOUND");
+    assertThat(call("POST", "/api/v1/holds/" + holdId + "/checkout", other, key(), null).code())
+        .isEqualTo("404 HOLD_NOT_FOUND");
+    assertThat(call("DELETE", "/api/v1/holds/" + holdId, other, null, null).code())
+        .isEqualTo("404 HOLD_NOT_FOUND");
+    assertThat(call("GET", "/api/v1/holds/not-a-uuid", owner, null, null).code())
+        .isEqualTo("400 INVALID_REQUEST");
+    assertThat(call("DELETE", "/api/v1/holds/" + holdId, owner, null, null).status())
+        .isEqualTo(204);
+  }
+
+  private String session() throws Exception {
+    return call("POST", "/api/v1/sessions", null, null, null).body().path("token").asString();
+  }
+
+  private long arena(int seats) throws Exception {
+    String json = "{\"seats\":" + seats + ",\"holdTtlSeconds\":60}";
+    return call("POST", "/api/v1/arena/events", null, null, json).body().path("id").asLong();
+  }
+
+  private static String holdsOf(long event) {
+    return "/api/v1/events/" + event + "/holds";
+  }
+
+  private static String key() {
+    return UUID.randomUUID().toString();
+  }
+
+  private Reply call(String method, String path, String token, String key, String json)
+      throws Exception {
+    HttpRequest.Builder request =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+    if (token != null) {
+      request.header("Authorization", "Bearer " + token);
+    }
+    if (key != null) {
+      request.header("Idempotency-Key", key);
+    }
+    if (json != null) {
+      request.header("Content-Type", "application/json");
+    }
+    request.method(
+        method,
+        json == null
+            ? HttpRequest.BodyPublishers.noBody()
+            : HttpRequest.BodyPublishers.ofString(json));
+    HttpResponse<String> response =
+        HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    String text = response.body();
+    JsonNode body = text == null || text.isBlank() ? JSON.createObjectNode() : JSON.readTree(text);
+    return new Reply(response.statusCode(), body, response.headers());
+  }
+}
