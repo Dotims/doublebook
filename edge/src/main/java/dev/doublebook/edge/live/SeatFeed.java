@@ -87,7 +87,7 @@ class SeatFeed implements SmartLifecycle {
     JsonNode event = json.readTree(record.value());
     char state =
         switch (event.path("type").asString()) {
-          case "SEAT_HELD" -> 'H';
+          case "SEAT_HELD", "SEAT_EXTENDED" -> 'H';
           case "SEAT_SOLD" -> 'S';
           case "SEAT_FREED" -> 'F';
           default -> throw new IllegalStateException("Unknown seat event " + event);

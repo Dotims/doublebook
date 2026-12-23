@@ -33,7 +33,8 @@ class LiveMapTest extends EdgeTest {
       assertThat(data(stream)).isEqualTo("{\"seats\":\"SF\"}");
       publish(11, 2, 1, "SEAT_HELD");
       assertThat(data(stream)).isEqualTo("{\"F\":[],\"H\":[2],\"S\":[]}");
-      publish(11, 2, 2, "SEAT_FREED");
+      publish(11, 2, 2, "SEAT_EXTENDED");
+      publish(11, 2, 3, "SEAT_FREED");
       assertThat(data(stream)).isEqualTo("{\"F\":[2],\"H\":[],\"S\":[]}");
     }
   }

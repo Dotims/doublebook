@@ -32,8 +32,12 @@ class ProxyController {
   // A dot, a semicolon or an escape could turn a public path into another address of the core.
   private static final Pattern PUBLIC_PATH = Pattern.compile("/api/v1(/[A-Za-z0-9-]+)+");
   private static final Set<String> WRITES = Set.of("POST", "DELETE");
+
+  /** A buyer whose payment takes longer is told about the tickets here. */
+  private static final String PURCHASES = "/api/v1/purchases/";
+
   private static final List<String> REQUEST_HEADERS =
-      List.of("Authorization", "Idempotency-Key", "Content-Type", "Accept");
+      List.of("Authorization", "Idempotency-Key", "Payment-Signature", "Content-Type", "Accept");
   private static final List<String> ANSWER_HEADERS =
       List.of("Content-Type", "Idempotent-Replay", "Cache-Control", "Server-Timing");
 
@@ -72,8 +76,8 @@ class ProxyController {
       Problems.write(response, HttpStatus.NOT_FOUND, "NOT_FOUND", "No such address");
       return;
     }
-    boolean write = WRITES.contains(request.getMethod());
-    if (write && !wireLog.isOpen()) {
+    boolean evidence = WRITES.contains(request.getMethod()) || path.startsWith(PURCHASES);
+    if (evidence && !wireLog.isOpen()) {
       Problems.write(
           response,
           HttpStatus.SERVICE_UNAVAILABLE,
@@ -113,7 +117,7 @@ class ProxyController {
       Thread.currentThread().interrupt();
       answer = null;
     }
-    if (write) {
+    if (evidence) {
       wireLog.record(
           at,
           (System.nanoTime() - start) / 1000,

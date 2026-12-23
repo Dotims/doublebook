@@ -84,6 +84,34 @@ class ProxyTest extends EdgeTest {
   }
 
   @Test
+  void whatABuyerIsToldAboutAPurchaseIsEvidenceToo() throws Exception {
+    String key = UUID.randomUUID().toString();
+    CORE_ANSWERS.put("/api/v1/purchases/p-1", json(200, "{\"status\":\"PAID\"}"));
+
+    send(
+        request("/api/v1/purchases/p-1")
+            .header("Authorization", "Bearer " + TOKEN)
+            .header("Idempotency-Key", key));
+
+    assertThat(read(key).getLast())
+        .extracting(Attempt::method, Attempt::status, Attempt::answer)
+        .containsExactly("GET", 200, "{\"status\":\"PAID\"}");
+  }
+
+  @Test
+  void noticeOfTheProviderKeepsItsSignature() throws Exception {
+    CORE_ANSWERS.put("/api/v1/webhooks/payments", json(204, ""));
+
+    send(
+        request("/api/v1/webhooks/payments")
+            .header("Payment-Signature", "t=1,v1=abc")
+            .POST(BodyPublishers.ofString("{\"id\":\"evt_1\"}")));
+
+    assertThat(CORE_SAW.getFirst().headers())
+        .containsEntry("Payment-signature", List.of("t=1,v1=abc"));
+  }
+
+  @Test
   void missingAnswerIsLoggedAndTheVisitorIsToldToRepeat() throws Exception {
     String key = UUID.randomUUID().toString();
     CORE_ANSWERS.put(HOLDS, exchange -> exchange.close());
