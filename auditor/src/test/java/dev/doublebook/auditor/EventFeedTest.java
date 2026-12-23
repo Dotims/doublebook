@@ -2,6 +2,7 @@ package dev.doublebook.auditor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -45,6 +46,8 @@ class EventFeedTest {
     dataSource.setPassword(POSTGRES.getPassword());
     execute(
         """
+        CREATE TABLE event (id bigint PRIMARY KEY, max_ttl_s int, cool_ttl_s int);
+        INSERT INTO event VALUES (1, 300, 60);
         CREATE TABLE domain_event (
           id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
           txid         xid8 NOT NULL DEFAULT pg_current_xact_id(),
@@ -85,6 +88,19 @@ class EventFeedTest {
     }
 
     assertThat(read(feed)).extracting(SeatEvent::seatNo).containsExactly(1, 2);
+  }
+
+  @Test
+  void eventCarriesTheRulesOfItsSaleForAsLongAsThereIsOne() throws SQLException {
+    insert(1);
+    execute(
+        "INSERT INTO domain_event (type, event_id, seat_no, seat_version)"
+            + " VALUES ('SEAT_HELD', 2, 1, 1)");
+
+    assertThat(read(new EventFeed(JdbcClient.create(dataSource), PAGE)))
+        .extracting(SeatEvent::eventId, SeatEvent::maxLife, SeatEvent::coolDown)
+        .containsExactly(
+            tuple(1L, Duration.ofSeconds(300), Duration.ofSeconds(60)), tuple(2L, null, null));
   }
 
   @Test
@@ -216,7 +232,8 @@ class EventFeedTest {
   private static void insert(Connection connection, int seatNo) throws SQLException {
     try (Statement statement = connection.createStatement()) {
       statement.execute(
-          "INSERT INTO domain_event (type, event_id, seat_no, seat_version) VALUES ('SEAT_HELD', 1, "
+          "INSERT INTO domain_event (type, event_id, seat_no, seat_version) VALUES ('SEAT_HELD', 1,"
+              + " "
               + seatNo
               + ", 1)");
     }

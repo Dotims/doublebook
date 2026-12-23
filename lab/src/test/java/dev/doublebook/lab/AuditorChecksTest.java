@@ -29,8 +29,9 @@ class AuditorChecksTest {
   private static final List<String> HEALTHY_SALE =
       List.of(
           """
-          INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s, closes_at)
-          VALUES ('Checks', 3, 60, 90, 150, now() + interval '1 day')
+          INSERT INTO event (name, seat_count, hold_ttl_s, pay_ttl_s, max_ttl_s, cool_ttl_s,
+                             closes_at)
+          VALUES ('Checks', 3, 60, 90, 150, 30, now() + interval '1 day')
           """,
           """
           INSERT INTO buyer (id, pseudonym)
@@ -118,6 +119,10 @@ class AuditorChecksTest {
             "a sold seat that points at another ticket",
             Set.of("state/ticket-not-on-seat"),
             List.of("UPDATE seat SET ticket_id = gen_random_uuid() WHERE seat_no = 2")),
+        new Sabotage(
+            "a ticket for a purchase that failed",
+            Set.of("state/ticket-of-unpaid-purchase"),
+            List.of("UPDATE purchase SET status = 'FAILED'")),
         new Sabotage(
             "a live hold whose seat was freed",
             Set.of("state/live-hold-lost-seat"),

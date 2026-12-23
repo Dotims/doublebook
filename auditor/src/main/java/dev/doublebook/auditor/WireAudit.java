@@ -39,7 +39,7 @@ final class WireAudit implements AutoCloseable {
                      jsonb_build_object('tickets', jsonb_agg(DISTINCT told.ticket))::text AS details
                 FROM audit.wire_answer a
                CROSS JOIN LATERAL unnest(a.seats, a.tickets) AS told(seat_no, ticket)
-               WHERE a.operation = 'CHECKOUT' AND told.ticket IS NOT NULL
+               WHERE told.ticket IS NOT NULL
                GROUP BY a.event_id, told.seat_no
               HAVING count(DISTINCT told.ticket) > 1
               """),
@@ -64,6 +64,10 @@ final class WireAudit implements AutoCloseable {
                                         'seqs', jsonb_build_array(a.seq, b.seq))::text AS details
                 FROM audit.wire_answer a
                 JOIN audit.wire_answer b ON b.session = a.session AND b.key = a.key AND b.id > a.id
+               WHERE NOT (a.purchase_id IS NOT NULL AND a.purchase_id = b.purchase_id
+                          AND a.hold_id = b.hold_id AND a.misfit IS NULL AND b.misfit IS NULL
+                          -- The same purchase, once before its tickets were issued.
+                          AND (a.tickets IS NULL OR b.tickets IS NULL))
               """),
           new Check(
               "wire/owner-differs",
@@ -131,7 +135,20 @@ final class WireAudit implements AutoCloseable {
                CROSS JOIN LATERAL unnest(a.seats, a.tickets) AS told(seat_no, ticket)
                 LEFT JOIN ticket t ON t.id = told.ticket AND t.event_id = a.event_id
                                   AND t.seat_no = told.seat_no AND t.purchase_id = a.purchase_id
-               WHERE a.operation = 'CHECKOUT' AND told.ticket IS NOT NULL AND t.id IS NULL
+               WHERE told.ticket IS NOT NULL AND t.id IS NULL
+              """),
+          new Check(
+              "wire/purchase-not-in-database",
+              "I11",
+              "A visitor was told about a purchase that the database does not have",
+              """
+              SELECT a.event_id, a.seats[1] AS seat_no,
+                     jsonb_build_object('edge', a.edge, 'seq', a.seq,
+                                        'purchase', a.purchase_id)::text AS details
+                FROM audit.wire_answer a
+                JOIN event e ON e.id = a.event_id
+                LEFT JOIN purchase u ON u.id = a.purchase_id AND u.hold_id = a.hold_id
+               WHERE a.purchase_id IS NOT NULL AND u.id IS NULL
               """),
           new Check(
               "wire/release-not-in-database",

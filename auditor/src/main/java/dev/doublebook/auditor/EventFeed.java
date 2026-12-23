@@ -51,13 +51,14 @@ final class EventFeed {
   private List<Row> page(String horizon) {
     return jdbc.sql(
             """
-            SELECT txid::text AS txid, id, type, event_id, seat_no, seat_version, hold_id,
-                   ticket_id, buyer_id, occurred_at,
-                   CAST(data->>'deadline' AS timestamptz) AS deadline
-              FROM domain_event
-             WHERE (txid, id) > (CAST(:lastTxid AS xid8), :lastId)
-               AND txid < CAST(:horizon AS xid8)
-             ORDER BY domain_event.txid, id
+            SELECT d.txid::text AS txid, d.id, d.type, d.event_id, d.seat_no, d.seat_version,
+                   d.hold_id, d.ticket_id, d.buyer_id, d.occurred_at,
+                   CAST(d.data->>'deadline' AS timestamptz) AS deadline, e.max_ttl_s, e.cool_ttl_s
+              FROM domain_event d
+              LEFT JOIN event e ON e.id = d.event_id
+             WHERE (d.txid, d.id) > (CAST(:lastTxid AS xid8), :lastId)
+               AND d.txid < CAST(:horizon AS xid8)
+             ORDER BY d.txid, d.id
              LIMIT :pageSize
             """)
         .param("lastTxid", lastTxid)
@@ -81,7 +82,13 @@ final class EventFeed {
             rs.getObject("ticket_id", UUID.class),
             rs.getObject("buyer_id", UUID.class),
             rs.getObject("occurred_at", OffsetDateTime.class),
-            rs.getObject("deadline", OffsetDateTime.class)));
+            rs.getObject("deadline", OffsetDateTime.class),
+            seconds(rs.getObject("max_ttl_s", Integer.class)),
+            seconds(rs.getObject("cool_ttl_s", Integer.class))));
+  }
+
+  private static Duration seconds(Integer seconds) {
+    return seconds == null ? null : Duration.ofSeconds(seconds);
   }
 
   private Duration lagBehind(String horizon) {

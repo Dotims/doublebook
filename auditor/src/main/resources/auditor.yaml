@@ -22,8 +22,12 @@ management:
       exposure:
         include: health
 auditor:
-  # Where the edges write their log. Empty: only the database is checked.
+  # Where the edges write their log. Empty: answers are not checked.
   bootstrap-servers: ""
+  # The payment provider, asked for its own ledger. Empty: money is not checked.
+  provider-url: ""
+  provider-key: ${PAYMENTS_AUDIT_KEY:}
+  settle-grace: 60s
   interval: 1s
   gap-grace: 10s
   drafts-dir: var/incident-drafts

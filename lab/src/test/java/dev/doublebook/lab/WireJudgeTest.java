@@ -64,7 +64,10 @@ class WireJudgeTest {
             }),
         new Break(
             "a ticket that the database lost",
-            Set.of("wire/hold-not-in-database", "wire/ticket-not-in-database"),
+            Set.of(
+                "wire/hold-not-in-database",
+                "wire/purchase-not-in-database",
+                "wire/ticket-not-in-database"),
             sale -> {
               sale.buy(sale.ann, 1);
               sale.loseEverythingCommitted();
@@ -74,11 +77,24 @@ class WireJudgeTest {
             Set.of(
                 "wire/two-tickets-for-a-seat",
                 "wire/hold-not-in-database",
+                "wire/purchase-not-in-database",
                 "wire/ticket-not-in-database"),
             sale -> {
               sale.buy(sale.ann, 1);
               sale.loseEverythingCommitted();
               sale.buy(sale.bob, 1);
+            }),
+        new Break(
+            "a ticket that was only shown later and that the database lost",
+            Set.of("wire/ticket-not-in-database"),
+            sale -> {
+              UUID hold = sale.hold(sale.ann, "ann-holds", 1);
+              UUID purchase = sale.checkout(sale.ann, hold, "slow", "ann-buys");
+              sale.awaitTickets(sale.ann, purchase);
+              SQL.sql("DELETE FROM ticket WHERE event_id = :id").param("id", sale.event).update();
+              SQL.sql("UPDATE seat SET ticket_id = NULL, status = 'FREE' WHERE event_id = :id")
+                  .param("id", sale.event)
+                  .update();
             }),
         new Break(
             "a release that the database lost",
@@ -193,6 +209,11 @@ class WireJudgeTest {
     send(bob, "POST", holds(), "bob-holds", "{\"seats\":[2]}", 409);
     checkout(ann, hold, "ann-buys");
     checkout(ann, hold, "ann-buys");
+    UUID patient = hold(bob, "bob-holds-first", 4);
+    UUID purchase = checkout(bob, patient, "slow", "bob-buys");
+    awaitTickets(bob, purchase);
+    assertThat(checkout(bob, patient, "slow", "bob-buys")).as("paid by now").isEqualTo(purchase);
+    send(bob, "GET", "/api/v1/purchases/" + purchase, "bob-holds-first", "", 200);
     UUID regretted = hold(bob, "bob-holds", 3);
     release(bob, regretted);
     assertThat(hold(bob, "bob-holds", 3)).as("repeated").isEqualTo(regretted);
@@ -210,7 +231,7 @@ class WireJudgeTest {
             WireStatus::missing,
             WireStatus::unchecked,
             WireStatus::edgesLost)
-        .containsExactly(10L, 7L, 3L, 0L, 0L, 0L, 0L);
+        .containsExactly(13L, 10L, 3L, 0L, 0L, 0L, 0L);
   }
 
   @ParameterizedTest
@@ -479,6 +500,14 @@ class WireJudgeTest {
 
   /** As after a failover to a copy of the database that is older than the last answers. */
   private void loseEverythingCommitted() {
+    for (String table : List.of("payment_step", "payment")) {
+      SQL.sql(
+              "DELETE FROM "
+                  + table
+                  + " WHERE purchase_id IN (SELECT id FROM purchase WHERE event_id = :event)")
+          .param("event", event)
+          .update();
+    }
     for (String table : List.of("ticket", "purchase", "hold", "domain_event")) {
       SQL.sql("DELETE FROM " + table + " WHERE event_id = :event").param("event", event).update();
     }
@@ -555,9 +584,26 @@ class WireJudgeTest {
   }
 
   private void checkout(Visitor visitor, UUID hold, String key) throws Exception {
+    checkout(visitor, hold, "ok", key);
+  }
+
+  private UUID checkout(Visitor visitor, UUID hold, String card, String key) throws Exception {
+    String path = "/api/v1/holds/" + hold + "/checkout";
     StubEdge.Reply purchase =
-        edge.send("POST", "/api/v1/holds/" + hold + "/checkout", visitor.token(), key, "");
+        edge.send("POST", path, visitor.token(), key, "{\"card\":\"" + card + "\"}");
     assertThat(purchase.status()).isIn(200, 201);
+    assertThat(purchase.body().path("status").asString())
+        .isEqualTo(card.equals("ok") || purchase.status() == 200 ? "PAID" : "PENDING");
+    return UUID.fromString(purchase.body().path("purchaseId").asString());
+  }
+
+  /** Looks as often as the page does. The log has every answer. */
+  private void awaitTickets(Visitor visitor, UUID purchase) throws Exception {
+    StubEdge.Reply look;
+    do {
+      Thread.sleep(200);
+      look = send(visitor, "GET", "/api/v1/purchases/" + purchase, null, "", 200);
+    } while (look.body().path("tickets").isEmpty());
   }
 
   private void release(Visitor visitor, UUID hold) throws Exception {

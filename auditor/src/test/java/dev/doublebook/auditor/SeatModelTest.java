@@ -2,6 +2,7 @@ package dev.doublebook.auditor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -13,11 +14,15 @@ class SeatModelTest {
   private static final OffsetDateTime T0 =
       OffsetDateTime.of(2026, 12, 23, 12, 0, 0, 0, ZoneOffset.UTC);
   private static final OffsetDateTime DEADLINE = T0.plusSeconds(120);
+  private static final Duration MAX_LIFE = Duration.ofSeconds(300);
+  private static final Duration COOL_DOWN = Duration.ofSeconds(60);
   private static final UUID BUYER = UUID.randomUUID();
+  private static final UUID OTHER_BUYER = UUID.randomUUID();
 
   private final SeatModel seat = new SeatModel();
   private final UUID first = UUID.randomUUID();
   private final UUID second = UUID.randomUUID();
+  private final UUID third = UUID.randomUUID();
   private long version;
 
   @Test
@@ -94,7 +99,9 @@ class SeatModelTest {
             UUID.randomUUID(),
             UUID.randomUUID(),
             T0.plusSeconds(1),
-            null);
+            null,
+            MAX_LIFE,
+            COOL_DOWN);
 
     assertBroken(seat.apply(toSomeoneElse), "I8", "history/sold-to-other-buyer");
   }
@@ -105,6 +112,78 @@ class SeatModelTest {
         seat.apply(event("SEAT_HELD", first, null, T0, null)), "I6", "history/no-deadline");
 
     assertThat(seat.apply(held(second, T0.plusSeconds(1)))).isEmpty();
+  }
+
+  @Test
+  void checkoutGivesMoreTimeOnce() {
+    seat.apply(held(first, T0));
+
+    assertThat(seat.apply(extended(first, T0.plusSeconds(100), T0.plusSeconds(300)))).isEmpty();
+    assertBroken(seat.apply(held(second, T0.plusSeconds(299))), "I2", "history/held-while-held");
+  }
+
+  @Test
+  void secondExtensionBreaksI6() {
+    seat.apply(held(first, T0));
+    seat.apply(extended(first, T0.plusSeconds(100), T0.plusSeconds(200)));
+
+    assertBroken(
+        seat.apply(extended(first, T0.plusSeconds(150), T0.plusSeconds(250))),
+        "I6",
+        "history/extended-twice");
+  }
+
+  @Test
+  void holdThatMayLastLongerThanAnyHoldBreaksI6() {
+    seat.apply(held(first, T0));
+
+    assertBroken(
+        seat.apply(extended(first, T0.plusSeconds(100), T0.plusSeconds(301))),
+        "I6",
+        "history/deadline-beyond-max");
+    assertBroken(
+        seat.apply(event("SEAT_HELD", second, null, T0.plusSeconds(301), T0.plusSeconds(602))),
+        "I6",
+        "history/deadline-beyond-max");
+  }
+
+  @Test
+  void moreTimeForAHoldThatDoesNotOwnTheSeatBreaksI2() {
+    assertBroken(seat.apply(extended(first, T0, DEADLINE)), "I2", "history/extended-by-non-owner");
+    seat.apply(held(first, T0));
+
+    assertBroken(seat.apply(extended(second, T0, DEADLINE)), "I2", "history/extended-by-non-owner");
+  }
+
+  /** The buyer is the same for the first and the third hold. */
+  @Test
+  void buyerStaysAwayAfterAHoldHasExpired() {
+    seat.apply(held(first, T0));
+    seat.apply(freed(first, DEADLINE.plusSeconds(1)));
+
+    assertBroken(
+        seat.apply(held(third, DEADLINE.plusSeconds(59))), "I6", "history/held-again-too-soon");
+  }
+
+  @Test
+  void takeoverDoesNotEndTheCooldownOfTheOneWhoWasTooLate() {
+    seat.apply(held(first, T0));
+    assertThat(seat.apply(held(second, DEADLINE.plusSeconds(1)))).isEmpty();
+    assertThat(seat.apply(freed(second, DEADLINE.plusSeconds(2)))).isEmpty();
+
+    assertBroken(
+        seat.apply(held(third, DEADLINE.plusSeconds(3))), "I6", "history/held-again-too-soon");
+  }
+
+  @Test
+  void cooldownEndsAndDoesNotFollowAHoldThatWasGivenBackInTime() {
+    seat.apply(held(first, T0));
+    seat.apply(freed(first, DEADLINE.minusSeconds(1)));
+    assertThat(seat.apply(held(third, DEADLINE))).isEmpty();
+    OffsetDateTime over = DEADLINE.plusSeconds(120);
+    seat.apply(freed(third, over));
+
+    assertThat(seat.apply(held(first, over.plusSeconds(60)))).isEmpty();
   }
 
   @Test
@@ -144,6 +223,10 @@ class SeatModelTest {
     return event("SEAT_HELD", hold, null, at, at.plusSeconds(120));
   }
 
+  private SeatEvent extended(UUID hold, OffsetDateTime at, OffsetDateTime deadline) {
+    return event("SEAT_EXTENDED", hold, null, at, deadline);
+  }
+
   private SeatEvent freed(UUID hold, OffsetDateTime at) {
     return event("SEAT_FREED", hold, null, at, null);
   }
@@ -155,6 +238,8 @@ class SeatModelTest {
   private SeatEvent event(
       String type, UUID hold, UUID ticket, OffsetDateTime at, OffsetDateTime deadline) {
     version++;
-    return new SeatEvent(version, type, 1, 7, version, hold, ticket, BUYER, at, deadline);
+    UUID buyer = hold.equals(second) ? OTHER_BUYER : BUYER;
+    return new SeatEvent(
+        version, type, 1, 7, version, hold, ticket, buyer, at, deadline, MAX_LIFE, COOL_DOWN);
   }
 }

@@ -28,9 +28,15 @@ public class AuditorApplication {
   Auditor auditor(
       DataSource database,
       @Value("${auditor.bootstrap-servers}") String wireLogServers,
+      @Value("${auditor.provider-url}") String providerUrl,
+      @Value("${auditor.provider-key}") String providerKey,
+      @Value("${auditor.settle-grace}") Duration settleGrace,
       @Value("${auditor.drafts-dir}") Path draftsDir,
       @Value("${auditor.gap-grace}") Duration gapGrace) {
-    return new Auditor(database, wireLogServers, draftsDir, gapGrace);
+    return new Auditor(
+        database,
+        new Auditor.Settings(
+            wireLogServers, providerUrl, providerKey, settleGrace, draftsDir, gapGrace));
   }
 
   @Component

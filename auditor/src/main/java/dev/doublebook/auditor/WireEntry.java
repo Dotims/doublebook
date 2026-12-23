@@ -20,7 +20,7 @@ sealed interface WireEntry {
    * One request and the outcome of it.
    *
    * @param seq counts the attempts of this edge from 1
-   * @param aboutSeats false for a new session or a new event for attacks
+   * @param aboutSeats false if it does not ask to hold, buy or give back a seat
    * @param status 0 if the core did not answer
    * @param told what the visitor learned, null if it cannot or need not be compared with anything
    */
@@ -34,11 +34,13 @@ sealed interface WireEntry {
   enum Operation {
     HOLD,
     CHECKOUT,
+    /** Asks how a purchase is getting on. */
+    LOOK,
     RELEASE
   }
 
   /**
-   * A request about seats that succeeded.
+   * A request about a hold or a purchase that succeeded.
    *
    * @param eventId null if neither the request nor the answer names it
    * @param tickets one for each seat in seats, or null

@@ -39,6 +39,18 @@ final class StateAudit {
                WHERE t.status = 'VALID' AND s.ticket_id IS DISTINCT FROM t.id
               """),
           new Check(
+              "state/ticket-of-unpaid-purchase",
+              "I4",
+              "Valid ticket belongs to a purchase that is not paid",
+              """
+              SELECT t.event_id, t.seat_no,
+                     jsonb_build_object('ticket', t.id, 'purchase', u.id,
+                                        'purchaseStatus', u.status)::text AS details
+                FROM ticket t
+                JOIN purchase u ON u.id = t.purchase_id
+               WHERE t.status = 'VALID' AND u.status <> 'PAID'
+              """),
+          new Check(
               "state/live-hold-lost-seat",
               "I2",
               "Live hold does not own a seat it was given",
@@ -96,8 +108,8 @@ final class StateAudit {
               """
               SELECT NULL::bigint AS event_id, NULL::int AS seat_no,
                      jsonb_build_object('index', expected.name)::text AS details
-                FROM (VALUES ('ticket_one_valid_per_seat'), ('hold_one_live_per_buyer'))
-                       AS expected(name)
+                FROM (VALUES ('ticket_one_valid_per_seat'), ('hold_one_live_per_buyer'),
+                             ('purchase_hold_id_key')) AS expected(name)
                WHERE NOT EXISTS (
                        SELECT 1
                          FROM pg_index i
@@ -106,11 +118,9 @@ final class StateAudit {
               """));
 
   private final JdbcClient jdbc;
-  private final List<Check> checks;
 
-  StateAudit(JdbcClient jdbc, List<Check> checks) {
+  StateAudit(JdbcClient jdbc) {
     this.jdbc = jdbc;
-    this.checks = checks;
   }
 
   /** The events that have not been deleted. */
@@ -118,13 +128,18 @@ final class StateAudit {
     return jdbc.sql("SELECT id FROM event").query(Long.class).set();
   }
 
-  /** Every violation that exists right now, at most 100 per check. */
-  List<Finding> run(Map<String, Object> parameters) {
+  /**
+   * Every violation that exists right now.
+   *
+   * @param limit how many of them for each check
+   */
+  List<Finding> run(List<Check> checks, Map<String, Object> parameters, int limit) {
     List<Finding> findings = new ArrayList<>();
     for (Check check : checks) {
       // A stable order, or a long list would seem to end and start again with every run.
-      jdbc.sql("SELECT * FROM (" + check.sql() + ") AS v ORDER BY event_id, seat_no LIMIT 100")
+      jdbc.sql("SELECT * FROM (" + check.sql() + ") AS v ORDER BY event_id, seat_no LIMIT :limit")
           .params(parameters)
+          .param("limit", limit)
           .query((rs, n) ->
               Finding.condition(
                   check.invariant(),

@@ -115,6 +115,8 @@ class HistoryAuditTest {
         ticket,
         hold,
         T0.plusSeconds(version),
-        T0.plusSeconds(120));
+        T0.plusSeconds(120),
+        Duration.ofSeconds(300),
+        Duration.ofSeconds(60));
   }
 }

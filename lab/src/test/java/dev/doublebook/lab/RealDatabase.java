@@ -49,6 +49,13 @@ final class RealDatabase {
    * @param broken with the sale path of the module lab, which checks first and writes later
    */
   ConfigurableApplicationContext startCore(boolean broken) {
+    return startCore(broken, PROVIDER, PROVIDER.url());
+  }
+
+  /**
+   * @param providerUrl where the core thinks the provider is
+   */
+  ConfigurableApplicationContext startCore(boolean broken, PaymentSim provider, URI providerUrl) {
     ConfigurableApplicationContext context =
         new SpringApplicationBuilder(CoreApplication.class)
             .run(
@@ -56,15 +63,15 @@ final class RealDatabase {
                 "--spring.datasource.password=" + CORE_PASSWORD,
                 "--doublebook.token-secret=" + random(),
                 "--server.port=0",
-                "--doublebook.payments.provider-url=" + PROVIDER.url(),
-                "--doublebook.payments.provider-key=" + PROVIDER.settings().merchantKey(),
-                "--doublebook.payments.webhook-secret=" + PROVIDER.settings().webhookSecret(),
+                "--doublebook.payments.provider-url=" + providerUrl,
+                "--doublebook.payments.provider-key=" + provider.settings().merchantKey(),
+                "--doublebook.payments.webhook-secret=" + provider.settings().webhookSecret(),
                 "--doublebook.payments.poll-interval=50ms",
                 "--doublebook.payments.longest-pause=500ms",
                 "--doublebook.reaper-interval=1h",
                 "--doublebook.sabotage=" + broken);
     String port = context.getEnvironment().getRequiredProperty("local.server.port");
-    PROVIDER.sendNoticesTo(URI.create("http://localhost:" + port + "/api/v1/webhooks/payments"));
+    provider.sendNoticesTo(URI.create("http://localhost:" + port + "/api/v1/webhooks/payments"));
     return context;
   }
 
@@ -86,6 +93,11 @@ final class RealDatabase {
   }
 
   Auditor auditor(String wireLogServers, Path drafts, Duration gapGrace) {
+    return auditor(
+        new Auditor.Settings(wireLogServers, "", "", Duration.ofSeconds(60), drafts, gapGrace));
+  }
+
+  Auditor auditor(Auditor.Settings settings) {
     Flyway.configure()
         .dataSource(auditor)
         .schemas("audit")
@@ -93,7 +105,7 @@ final class RealDatabase {
         .locations("classpath:db/audit")
         .load()
         .migrate();
-    return new Auditor(auditor, wireLogServers, drafts, gapGrace);
+    return new Auditor(auditor, settings);
   }
 
   static String random() {

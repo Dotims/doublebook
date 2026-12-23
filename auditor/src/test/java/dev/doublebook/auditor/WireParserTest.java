@@ -27,9 +27,12 @@ class WireParserTest {
   private static final UUID TICKET = UUID.fromString("019b4c2e-4c30-7e41-bf52-4a63b75c86d9");
   private static final UUID TICKET_2 = UUID.fromString("019b4c2e-4c30-7e41-bf52-4a63b75c86da");
 
+  private static final UUID OTHER_HOLD = UUID.fromString("019b4c2e-5d40-7f51-8063-5b74c86d97ea");
+
   private static final int HOLD_LINE = 2;
   private static final int CHECKOUT_LINE = 4;
-  private static final int RELEASE_LINE = 6;
+  private static final int LOOK_LINE = 6;
+  private static final int RELEASE_LINE = 7;
 
   /** The edge shares no code with the auditor. Its test reads the same file. */
   @Test
@@ -60,33 +63,51 @@ class WireParserTest {
                     Operation.CHECKOUT,
                     SESSION,
                     "key-buy-1",
+                    null,
+                    HOLD,
+                    PURCHASE,
+                    null,
+                    null,
+                    null)),
+            new Attempt(EDGE, 5, true, 0, null),
+            new Attempt(
+                EDGE,
+                6,
+                false,
+                200,
+                new Answer(
+                    EDGE,
+                    6,
+                    at(6),
+                    Operation.LOOK,
+                    SESSION,
+                    null,
                     7L,
                     HOLD,
                     PURCHASE,
                     List.of(11, 12),
                     List.of(TICKET, TICKET_2),
                     null)),
-            new Attempt(EDGE, 5, true, 0, null),
             new Attempt(
                 EDGE,
-                6,
+                7,
                 true,
                 204,
                 new Answer(
                     EDGE,
-                    6,
-                    at(6),
+                    7,
+                    at(7),
                     Operation.RELEASE,
                     SESSION,
                     null,
                     null,
-                    HOLD,
+                    OTHER_HOLD,
                     null,
                     null,
                     null,
                     null)),
-            new Count(EDGE, 6, at(7), false),
-            new Count(EDGE, 6, at(8), true));
+            new Count(EDGE, 7, at(8), false),
+            new Count(EDGE, 7, at(9), true));
   }
 
   @ParameterizedTest
@@ -108,12 +129,24 @@ class WireParserTest {
   @CsvSource(
       delimiter = '|',
       value = {
-        "\\\"holdId\\\":\\\"019b | \\\"holdId\\\":\\\"119b | names another hold",
+        "\\\"purchaseId\\\":\\\"019b | \\\"purchaseId\\\":\\\"119b | names another purchase",
         "\\\"eventId\\\":7,\\\"seatNo\\\":12 | \\\"eventId\\\":8,\\\"seatNo\\\":12"
             + " | names tickets for 2 events",
         "\\\"seatNo\\\":12 | \\\"seatNo\\\":null | names no ticket",
         "\\\"tickets\\\" | \\\"items\\\" | names no ticket",
-        "\\\"purchaseId\\\" | \\\"id\\\" | names no ticket"
+        "\\\"purchaseId\\\" | \\\"id\\\" | names no purchase"
+      })
+  void purchaseThatIsNotWhatWasAskedForDoesNotFit(String told, String instead, String misfit)
+      throws IOException {
+    assertThat(answer(LOOK_LINE, told, instead).misfit()).isEqualTo(misfit);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "\\\"holdId\\\":\\\"019b | \\\"holdId\\\":\\\"119b | names another hold",
+        "\\\"PENDING\\\",\\\"amountCents\\\" | \\\"PAID\\\",\\\"amountCents\\\" | names no ticket"
       })
   void purchaseThatIsNotForTheHoldDoesNotFit(String told, String instead, String misfit)
       throws IOException {
@@ -134,10 +167,12 @@ class WireParserTest {
         .isEqualTo(hold(List.of(11, 12), null));
   }
 
-  /** The core ignores it, so a visitor could use the same one for a hold and for its release. */
+  /** The core ignores it there, so a visitor could send the key of a hold and accuse the sale. */
   @Test
-  void keyOfAReleaseMeansNothing() throws IOException {
-    assertThat(answer(RELEASE_LINE, "\"key\":null", "\"key\":\"key-hold-1\"").key()).isNull();
+  void keyOfARequestThatNeedsNoneMeansNothing() throws IOException {
+    for (int line : List.of(RELEASE_LINE, LOOK_LINE)) {
+      assertThat(answer(line, "\"key\":null", "\"key\":\"key-hold-1\"").key()).isNull();
+    }
   }
 
   @Test

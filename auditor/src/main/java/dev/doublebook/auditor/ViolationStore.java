@@ -63,6 +63,20 @@ public final class ViolationStore {
     return !known;
   }
 
+  /** Whether this condition is on record and has not ended. */
+  boolean isOpen(Finding condition) {
+    return jdbc.sql(
+            """
+            SELECT EXISTS (SELECT 1 FROM audit.violation
+                            WHERE check_id = :check AND subject = :subject
+                              AND domain_event_id IS NULL AND ended_at IS NULL)
+            """)
+        .param("check", condition.checkId())
+        .param("subject", condition.subject())
+        .query(Boolean.class)
+        .single();
+  }
+
   /**
    * Takes the conditions that are violated right now. Opens a violation for each new one, ends the
    * ones that are gone, and returns the new ones.
@@ -144,6 +158,14 @@ public final class ViolationStore {
                                    FROM ticket t WHERE t.event_id = :e AND t.seat_no = :n),
                      'holds', (SELECT coalesce(jsonb_agg(to_jsonb(h) ORDER BY h.created_at), '[]')
                                  FROM hold h WHERE h.event_id = :e AND :n = ANY (h.seat_nos)),
+                     'purchases', (SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.created_at), '[]')
+                                     FROM purchase u JOIN hold h ON h.id = u.hold_id
+                                    WHERE h.event_id = :e AND :n = ANY (h.seat_nos)),
+                     'payments', (SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.id), '[]')
+                                    FROM audit.provider_payment p
+                                    JOIN purchase u ON u.id = p.purchase_id
+                                    JOIN hold h ON h.id = u.hold_id
+                                   WHERE h.event_id = :e AND :n = ANY (h.seat_nos)),
                      'events', (SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY d.id), '[]')
                                   FROM (SELECT * FROM domain_event
                                          WHERE event_id = :e AND seat_no = :n
