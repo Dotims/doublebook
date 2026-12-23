@@ -34,3 +34,8 @@ doublebook:
   arena-seat-limit: 50000
   reaper-interval: 1s
   purge-interval: 1m
+  outbox:
+    partitions: 6
+    retention: 2d
+    poll-interval: 50ms
+    delivery-timeout: 10s

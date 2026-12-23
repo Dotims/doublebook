@@ -1,3 +1,3 @@
 rootProject.name = "doublebook"
 
-include("core", "auditor", "attacker", "lab", "bench")
+include("core", "auditor", "edge", "attacker", "lab", "bench")
