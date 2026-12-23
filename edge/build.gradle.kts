@@ -1,5 +1,17 @@
 plugins { id("org.springframework.boot") }
 
+// The built front end, if there is one. "make build" always makes it first.
+val site = rootProject.layout.projectDirectory.dir("web/dist")
+
+tasks.processResources {
+  from(site) { into("static") }
+  from(site) {
+    include("index.html")
+    into("static/error")
+    rename { "404.html" }
+  }
+}
+
 dependencies {
   implementation("org.springframework.boot:spring-boot-starter-webmvc")
   implementation("org.springframework.boot:spring-boot-starter-actuator")

@@ -4,9 +4,16 @@ spring:
   threads:
     virtual:
       enabled: true
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true
 server:
   port: 18080
   shutdown: graceful
+  compression:
+    enabled: true
 management:
   server:
     port: 18089
