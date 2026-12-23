@@ -18,7 +18,17 @@ import java.util.stream.Stream;
 /** Each scenario attacks one invariant and says what the API let through. */
 final class Scenarios {
 
-  record Result(String name, long attempts, String observed, boolean held) {}
+  /** UNCLEAR: the sale left too much unanswered to say anything about the rule. */
+  enum Outcome {
+    HELD,
+    BROKEN,
+    UNCLEAR
+  }
+
+  record Result(String name, long attempts, String observed, Outcome outcome) {}
+
+  /** The counters before a scenario, to tell what belongs to it. */
+  private record Start(long attempts, long failures) {}
 
   private static final String BASE64URL =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -32,7 +42,7 @@ final class Scenarios {
 
   /** I1, I2: many buyers claim one seat in the same instant, every winner then tries to buy. */
   Result raceOneSeat(int buyers) throws Exception {
-    long failuresBefore = api.failures();
+    Start start = start();
     long event = api.arena(4, 60);
     List<Api.Session> sessions = sessions(buyers);
     List<Callable<Api.Reply>> holds = new ArrayList<>();
@@ -60,13 +70,14 @@ final class Scenarios {
         "race-one-seat",
         "%d holds granted of %d, %d purchases of %d, losers: %s"
             .formatted(winners, buyers, tickets, bought.size(), codes(replies)),
+        winners > 1 || tickets > 1,
         winners == 1 && tickets == 1 && losersRefused,
-        failuresBefore);
+        start);
   }
 
   /** I7: one request sent many times at once with the same key must have one effect. */
   Result replay(int copies) throws Exception {
-    long failuresBefore = api.failures();
+    Start start = start();
     long event = api.arena(4, 60);
     Api.Session buyer = api.session();
     String holdKey = Api.key();
@@ -85,17 +96,18 @@ final class Scenarios {
         "replay",
         "%d copies: %d distinct holds, %d distinct purchases, %d tickets, reused key: %s"
             .formatted(copies, holdIds.size(), purchaseIds.size(), tickets, reused.status()),
+        holdIds.size() > 1 || purchaseIds.size() > 1 || tickets > 1 || reused.ok(),
         holdIds.size() == 1
             && purchaseIds.size() == 1
             && tickets == 1
             && held.stream().allMatch(Api.Reply::ok)
             && reused.status() == 422,
-        failuresBefore);
+        start);
   }
 
   /** I8: another buyer, or an altered token, must not touch the hold. */
   Result stealHold() {
-    long failuresBefore = api.failures();
+    Start start = start();
     long event = api.arena(4, 60);
     Api.Session owner = api.session();
     Api.Session thief = api.session();
@@ -123,15 +135,19 @@ final class Scenarios {
     attempts.addAndGet(foreign.size() + altered.size());
     boolean ownerStillBuys = api.checkout(owner.token(), hold, Api.key()).ok();
     int thiefTickets = ticketCount(thief.token());
+    boolean accepted =
+        Stream.concat(foreign.stream(), altered.stream()).anyMatch(s -> s / 100 == 2);
+    boolean ownerLostIt = !ownerStillBuys && api.failures() == start.failures();
     return result(
         "steal-hold",
         "foreign token answered %s, altered tokens %s, owner bought: %s, thief tickets: %d"
             .formatted(foreign, altered, ownerStillBuys, thiefTickets),
+        accepted || thiefTickets > 0 || ownerLostIt,
         foreign.equals(List.of(404, 404))
             && altered.stream().allMatch(status -> status == 401)
             && ownerStillBuys
             && thiefTickets == 0,
-        failuresBefore);
+        start);
   }
 
   /** The next letter differs only in bits that a base64 decoder ignores at the end of a part. */
@@ -142,7 +158,7 @@ final class Scenarios {
 
   /** I1, I3: more buyers than seats fight over a small event until it is sold out. */
   Result sweep(int seats, int buyers) throws Exception {
-    long failuresBefore = api.failures();
+    Start start = start();
     long event = api.arena(seats, 60);
     List<Callable<Api.Reply>> shoppers = new ArrayList<>();
     for (Api.Session s : sessions(buyers)) {
@@ -177,20 +193,25 @@ final class Scenarios {
         "sweep",
         "%d buyers, %d seats: %d purchases, %d tickets on %d distinct seats"
             .formatted(buyers, seats, purchases, soldSeatCount, soldSeats.size()),
-        purchases > 0
-            && purchases == soldSeatCount
-            && soldSeatCount == soldSeats.size()
-            && soldSeats.size() <= seats,
-        failuresBefore);
+        soldSeatCount > soldSeats.size() || soldSeats.size() > seats || purchases != soldSeatCount,
+        purchases > 0,
+        start);
   }
 
-  private Result result(String name, String observed, boolean held, long failuresBefore) {
-    long failures = api.failures() - failuresBefore;
+  private Start start() {
+    return new Start(attempts.get(), api.failures());
+  }
+
+  /** What was answered can break a rule. A rule has held only if everything was answered. */
+  private Result result(String name, String observed, boolean broken, boolean held, Start start) {
+    long failures = api.failures() - start.failures();
+    Outcome outcome =
+        broken ? Outcome.BROKEN : held && failures == 0 ? Outcome.HELD : Outcome.UNCLEAR;
     return new Result(
         name,
-        attempts.get(),
+        attempts.get() - start.attempts(),
         failures == 0 ? observed : observed + ", failed requests: " + failures,
-        held && failures == 0);
+        outcome);
   }
 
   /** -1 when the list could not be read, so a failed request never counts as "no tickets". */

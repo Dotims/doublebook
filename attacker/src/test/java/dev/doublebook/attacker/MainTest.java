@@ -2,10 +2,26 @@ package dev.doublebook.attacker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.doublebook.attacker.Scenarios.Outcome;
+import dev.doublebook.attacker.Scenarios.Result;
 import java.net.URI;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MainTest {
+
+  @Test
+  void onlyARunWithoutGapsEndsWithZero() {
+    var held = new Result("a", 1, "", Outcome.HELD);
+    var unclear = new Result("b", 1, "", Outcome.UNCLEAR);
+    var broken = new Result("c", 1, "", Outcome.BROKEN);
+
+    assertThat(Main.exitCode(List.of(held), 0, true)).isZero();
+    assertThat(Main.exitCode(List.of(held), 1, true)).isEqualTo(1);
+    assertThat(Main.exitCode(List.of(held), 0, false)).isEqualTo(3);
+    assertThat(Main.exitCode(List.of(held, unclear), 0, true)).isEqualTo(3);
+    assertThat(Main.exitCode(List.of(held, unclear, broken), 0, false)).isEqualTo(1);
+  }
 
   @Test
   void loopbackTargetsAreLocal() {

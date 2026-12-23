@@ -31,7 +31,7 @@ The verdicts were written for the one failure the kit was built to catch, a doub
 
 ## Fix
 
-The client counts every 5xx answer and every request that gets no answer. A scenario with at least 1 such request is broken and prints the count. The sweep has to sell at least 1 seat, the losers of the race have to get 409, a ticket list that cannot be read is not a count, and only loopback hosts pass the target check.
+The client counts every 5xx answer and every request that gets no answer. A scenario with at least 1 such request does not count as held and prints the number. (It was reported as broken at first. Since [incident 0008](0008-outage-reported-as-a-break.md) it is `unclear`.) The sweep has to sell at least 1 seat, the losers of the race have to get 409, a ticket list that cannot be read is not a count, and only loopback hosts pass the target check.
 
 ## Regression tests
 

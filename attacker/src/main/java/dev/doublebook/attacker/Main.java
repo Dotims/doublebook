@@ -1,9 +1,11 @@
 package dev.doublebook.attacker;
 
+import dev.doublebook.attacker.Scenarios.Outcome;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /** Runs attack scenarios against your own instance and asks the auditor for the verdict. */
@@ -64,17 +66,16 @@ public final class Main {
     }
     Verdict verdict = Verdict.await(api, before, VERDICT_WAIT);
 
-    boolean allHeld = true;
     long attempts = 0;
     for (Scenarios.Result result : results) {
       System.out.printf(
-          "%-14s %s  %s%n", result.name(), result.held() ? "held  " : "BROKEN", result.observed());
-      allHeld &= result.held();
-      attempts = result.attempts();
+          "%-14s %-7s  %s%n",
+          result.name(), result.outcome().name().toLowerCase(Locale.ROOT), result.observed());
+      attempts += result.attempts();
     }
     if (!verdict.given()) {
       System.out.println("auditor        no verdict: " + verdict.obstacle());
-      System.exit(3);
+      System.exit(exitCode(results, 0, false));
     }
     System.out.printf(
         "auditor        %d new violations after %d attempts (events checked: %d, last check %.1f s"
@@ -90,7 +91,16 @@ public final class Main {
             violation.path("checkId").asString());
       }
     }
-    System.exit(allHeld && verdict.newViolations() == 0 ? 0 : 1);
+    System.exit(exitCode(results, verdict.newViolations(), true));
+  }
+
+  /** 1 if anything was broken, 3 if something could not be judged, 0 only if every rule held. */
+  static int exitCode(List<Scenarios.Result> results, int violations, boolean audited) {
+    if (violations > 0 || results.stream().anyMatch(r -> r.outcome() == Outcome.BROKEN)) {
+      return 1;
+    }
+    boolean allHeld = results.stream().allMatch(r -> r.outcome() == Outcome.HELD);
+    return audited && allHeld ? 0 : 3;
   }
 
   /** Races on request, the bot and a few ordinary visitors, for as long as the process runs. */

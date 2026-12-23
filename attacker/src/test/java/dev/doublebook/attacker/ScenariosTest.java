@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.doublebook.attacker.Scenarios.Outcome;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -43,10 +44,10 @@ class ScenariosTest {
   }
 
   @Test
-  void sweepDoesNotHoldWhenTheCoreSellsNothing() throws Exception {
+  void sweepSaysNothingWhenTheCoreFails() throws Exception {
     server.createContext("/api/v1/events/", exchange -> reply(exchange, 500, ERROR));
 
-    assertThat(scenarios.sweep(4, 8).held()).isFalse();
+    assertThat(scenarios.sweep(4, 8).outcome()).isEqualTo(Outcome.UNCLEAR);
   }
 
   @Test
@@ -74,21 +75,44 @@ class ScenariosTest {
               "{\"purchaseId\": \"p" + seat + "\", \"tickets\": [{\"seatNo\": " + seat + "}]}");
         });
 
-    assertThat(scenarios.sweep(4, 8).held()).isTrue();
+    assertThat(scenarios.sweep(4, 8).outcome()).isEqualTo(Outcome.HELD);
   }
 
   @Test
-  void raceDoesNotHoldWhenLosersGetServerErrors() throws Exception {
+  void raceSaysNothingWhenLosersGetServerErrors() throws Exception {
     stubRace(500, ERROR);
 
-    assertThat(scenarios.raceOneSeat(8).held()).isFalse();
+    assertThat(scenarios.raceOneSeat(8).outcome()).isEqualTo(Outcome.UNCLEAR);
   }
 
   @Test
   void raceHoldsWhenOneBuyerWinsAndTheRestAreTurnedAway() throws Exception {
     stubRace(409, "{\"code\": \"SEATS_TAKEN\"}");
 
-    assertThat(scenarios.raceOneSeat(8).held()).isTrue();
+    assertThat(scenarios.raceOneSeat(8).outcome()).isEqualTo(Outcome.HELD);
+  }
+
+  @Test
+  void secondWinnerBreaksTheRuleEvenIfOthersGotNoAnswer() throws Exception {
+    AtomicInteger holds = new AtomicInteger();
+    server.createContext(
+        "/api/v1/events/",
+        exchange -> {
+          boolean granted = holds.incrementAndGet() <= 2;
+          reply(exchange, granted ? 201 : 500, granted ? "{\"holdId\": \"h\"}" : ERROR);
+        });
+    server.createContext("/api/v1/holds/", exchange -> reply(exchange, 409, "{}"));
+
+    assertThat(scenarios.raceOneSeat(8).outcome()).isEqualTo(Outcome.BROKEN);
+  }
+
+  @Test
+  void acceptedForeignTokenBreaksTheRule() {
+    server.createContext("/api/v1/events/", e -> reply(e, 201, "{\"holdId\": \"h\"}"));
+    server.createContext("/api/v1/holds/", e -> reply(e, 201, "{\"purchaseId\": \"p\"}"));
+    server.createContext("/api/v1/tickets", e -> reply(e, 200, "[]"));
+
+    assertThat(scenarios.stealHold().outcome()).isEqualTo(Outcome.BROKEN);
   }
 
   private void stubRace(int loserStatus, String loserBody) {

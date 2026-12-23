@@ -1,5 +1,7 @@
 package dev.doublebook.attacker;
 
+import dev.doublebook.attacker.Scenarios.Outcome;
+import dev.doublebook.attacker.Scenarios.Result;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -9,55 +11,81 @@ import java.util.concurrent.Callable;
 /** Attacks around the clock, one scenario after another. */
 final class Bot implements Runnable {
 
+  /**
+   * @param runs attacks that ended with a clear result
+   * @param attempts requests sent in those attacks
+   * @param unclear attacks that say nothing, because the sale did not answer
+   */
   record Report(
-      Instant startedAt, long runs, long attempts, long broken, List<Scenarios.Result> latest) {}
+      Instant startedAt,
+      long runs,
+      long attempts,
+      long broken,
+      long unclear,
+      List<Result> latest) {}
 
-  private final Scenarios scenarios;
+  private record Attack(String name, Callable<Result> run) {}
+
+  private final List<Attack> round;
   private final long pauseMs;
   private final Instant startedAt = Instant.now();
-  private final Map<String, Scenarios.Result> latest = new LinkedHashMap<>();
+  private final Map<String, Result> latest = new LinkedHashMap<>();
   private long runs;
   private long attempts;
   private long broken;
+  private long unclear;
 
   Bot(Scenarios scenarios, long pauseMs) {
-    this.scenarios = scenarios;
     this.pauseMs = pauseMs;
+    this.round =
+        List.of(
+            new Attack("race-one-seat", () -> scenarios.raceOneSeat(50)),
+            new Attack("replay", () -> scenarios.replay(20)),
+            new Attack("steal-hold", scenarios::stealHold),
+            new Attack("sweep", () -> scenarios.sweep(20, 60)));
   }
 
   @Override
   public void run() {
-    List<Callable<Scenarios.Result>> round =
-        List.of(
-            () -> scenarios.raceOneSeat(50),
-            () -> scenarios.replay(20),
-            scenarios::stealHold,
-            () -> scenarios.sweep(20, 60));
-    while (true) {
-      for (Callable<Scenarios.Result> attack : round) {
-        try {
-          note(attack.call());
+    try {
+      while (true) {
+        for (Attack attack : round) {
+          note(resultOf(attack));
           Thread.sleep(pauseMs);
-        } catch (InterruptedException e) {
-          return;
-        } catch (Exception e) {
-          System.err.println("Attack could not run: " + e);
         }
       }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
     }
   }
 
-  private synchronized void note(Scenarios.Result result) {
-    runs++;
-    attempts = result.attempts();
+  private static Result resultOf(Attack attack) throws InterruptedException {
+    try {
+      return attack.run().call();
+    } catch (InterruptedException e) {
+      throw e;
+    } catch (Exception e) {
+      return new Result(attack.name(), 0, "could not run: " + e, Outcome.UNCLEAR);
+    }
+  }
+
+  private synchronized void note(Result result) {
     latest.put(result.name(), result);
-    if (!result.held()) {
+    if (result.outcome() != Outcome.HELD) {
+      System.err.println(result.outcome() + " " + result.name() + ": " + result.observed());
+    }
+    if (result.outcome() == Outcome.UNCLEAR) {
+      unclear++;
+      return;
+    }
+    runs++;
+    attempts += result.attempts();
+    if (result.outcome() == Outcome.BROKEN) {
       broken++;
-      System.err.println("BROKEN " + result.name() + ": " + result.observed());
     }
   }
 
   synchronized Report report() {
-    return new Report(startedAt, runs, attempts, broken, List.copyOf(latest.values()));
+    return new Report(startedAt, runs, attempts, broken, unclear, List.copyOf(latest.values()));
   }
 }
