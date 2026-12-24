@@ -42,6 +42,7 @@ class ProxyTest extends EdgeTest {
                 .header("Authorization", "Bearer " + TOKEN)
                 .header("Idempotency-Key", "key-12345")
                 .header("X-Forwarded-For", "10.0.0.1")
+                .header("Accept", "text/html")
                 .POST(BodyPublishers.ofString("{\"seats\":[1]}")));
 
     assertThat(answer.statusCode()).isEqualTo(201);
@@ -52,7 +53,7 @@ class ProxyTest extends EdgeTest {
     assertThat(CORE_SAW.getFirst().headers())
         .containsEntry("Authorization", List.of("Bearer " + TOKEN))
         .containsEntry("Idempotency-key", List.of("key-12345"))
-        .doesNotContainKey("X-forwarded-for");
+        .doesNotContainKeys("X-forwarded-for", "Accept");
   }
 
   @Test
@@ -158,6 +159,18 @@ class ProxyTest extends EdgeTest {
 
     assertThat(answer.statusCode()).isBetween(400, 499);
     assertThat(CORE_SAW).isEmpty();
+  }
+
+  @Test
+  void methodThatNobodyTakesIsRefusedLikeEverythingElse() throws Exception {
+    HttpResponse<String> answer =
+        send(request("/api/v1/events").PUT(BodyPublishers.ofString("{}")));
+
+    assertThat(answer.statusCode()).isEqualTo(405);
+    assertThat(answer.headers().firstValue("Content-Type")).contains("application/problem+json");
+    assertThat(answer.headers().firstValue("Allow").orElseThrow()).contains("GET", "POST");
+    assertThat(CORE_SAW).isEmpty();
+    assertThat(answer.body()).contains("METHOD_NOT_ALLOWED");
   }
 
   private enum Outage {

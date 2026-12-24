@@ -37,9 +37,15 @@ class ProxyController {
   private static final String PURCHASES = "/api/v1/purchases/";
 
   private static final List<String> REQUEST_HEADERS =
-      List.of("Authorization", "Idempotency-Key", "Payment-Signature", "Content-Type", "Accept");
+      List.of("Authorization", "Idempotency-Key", "Payment-Signature", "Content-Type");
   private static final List<String> ANSWER_HEADERS =
-      List.of("Content-Type", "Idempotent-Replay", "Cache-Control", "Server-Timing", "Retry-After");
+      List.of(
+          "Allow",
+          "Cache-Control",
+          "Content-Type",
+          "Idempotent-Replay",
+          "Retry-After",
+          "Server-Timing");
 
   private final EdgeProperties properties;
   private final WireLog wireLog;

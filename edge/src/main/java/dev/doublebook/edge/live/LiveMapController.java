@@ -33,7 +33,7 @@ class LiveMapController {
     this.free = new Semaphore(limits.streams());
   }
 
-  @GetMapping("/api/v1/events/{eventId}/live")
+  @GetMapping("/api/v1/events/{eventId:\\d+}/live")
   void live(@PathVariable long eventId, HttpServletRequest request, HttpServletResponse response)
       throws IOException {
     String address = Addresses.of(request);

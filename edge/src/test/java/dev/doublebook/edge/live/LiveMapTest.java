@@ -51,6 +51,14 @@ class LiveMapTest extends EdgeTest {
 
   /** The gap that naive code has: the change happens after the snapshot was read. */
   @Test
+  void numberThatIsTooLargeIsRefusedLikeEverythingElse() throws Exception {
+    HttpResponse<String> answer = send(request("/api/v1/events/99999999999999999999/live"));
+
+    assertThat(answer.statusCode()).isEqualTo(400);
+    assertThat(answer.body()).contains("INVALID_REQUEST");
+  }
+
+  @Test
   void changeDuringTheSnapshotIsNotLost() throws Exception {
     CountDownLatch snapshotAsked = new CountDownLatch(1);
     CountDownLatch snapshotMayLeave = new CountDownLatch(1);

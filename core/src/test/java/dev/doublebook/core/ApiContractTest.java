@@ -315,6 +315,26 @@ class ApiContractTest extends IntegrationTest {
         .isEqualTo(204);
   }
 
+  /** Spring answers these by itself, before any code of the sale has seen them. */
+  @Test
+  void requestThatNobodyExpectsIsRefusedLikeEveryOther() throws Exception {
+    String arena = "/api/v1/arena/events";
+    HttpRequest form =
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + arena))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString("{\"seats\":4,\"holdTtlSeconds\":60}"))
+            .build();
+
+    assertThat(send(form).code()).isEqualTo("415 NOT_JSON");
+    assertThat(call("GET", "/api/v1/nothing", null, null, null).code()).isEqualTo("404 NOT_FOUND");
+    assertThat(call("GET", "/api/v1/events/one", null, null, null).code())
+        .isEqualTo("404 NOT_FOUND");
+    assertThat(call("PUT", "/api/v1/events", null, null, null).code())
+        .isEqualTo("405 METHOD_NOT_ALLOWED");
+    assertThat(call("GET", "/api/v1/events/99999999999999999999", null, null, null).code())
+        .isEqualTo("400 INVALID_REQUEST");
+  }
+
   private static String withNextLetter(String token, int at) {
     char next = BASE64URL.charAt(BASE64URL.indexOf(token.charAt(at)) + 1);
     return token.substring(0, at) + next + token.substring(at + 1);
@@ -351,10 +371,13 @@ class ApiContractTest extends IntegrationTest {
         json == null
             ? HttpRequest.BodyPublishers.noBody()
             : HttpRequest.BodyPublishers.ofString(json));
-    HttpResponse<String> response =
-        HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    return send(request.build());
+  }
+
+  private static Reply send(HttpRequest request) throws Exception {
+    HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
     String text = response.body();
-    JsonNode body = text == null || text.isBlank() ? JSON.createObjectNode() : JSON.readTree(text);
+    JsonNode body = text.isBlank() ? JSON.createObjectNode() : JSON.readTree(text);
     return new Reply(response.statusCode(), body, response.headers());
   }
 }

@@ -57,7 +57,7 @@ final class Service {
   private void lastRace(HttpExchange exchange) throws IOException {
     byte[] steps = lastRace;
     if (steps.length == 0) {
-      problem(exchange, 404, "NO_RACE_YET", "Nobody has raced since the start");
+      problem(exchange, 404, "Not Found", "NO_RACE_YET", "Nobody has raced since the start");
     } else {
       answer(exchange, 200, STEPS, steps);
     }
@@ -65,7 +65,7 @@ final class Service {
 
   private void race(HttpExchange exchange) throws IOException {
     if (!exchange.getRequestMethod().equals("POST")) {
-      problem(exchange, 405, "METHOD_NOT_ALLOWED", "Start a race with POST");
+      problem(exchange, 405, "Method Not Allowed", "METHOD_NOT_ALLOWED", "Start a race with POST");
       return;
     }
     int buyers;
@@ -76,11 +76,21 @@ final class Service {
       buyers = 0;
     }
     if (buyers < 2 || buyers > MAX_BUYERS) {
-      problem(exchange, 400, "INVALID_REQUEST", "A race takes 2 to " + MAX_BUYERS + " buyers");
+      problem(
+          exchange,
+          400,
+          "Bad Request",
+          "INVALID_REQUEST",
+          "A race takes 2 to " + MAX_BUYERS + " buyers");
       return;
     }
     if (!lanes.tryAcquire()) {
-      problem(exchange, 429, "ATTACKS_BUSY", "Other visitors are attacking. Try again in a moment");
+      problem(
+          exchange,
+          429,
+          "Too Many Requests",
+          "ATTACKS_BUSY",
+          "Other visitors are attacking. Try again in a moment");
       return;
     }
     try {
@@ -121,9 +131,13 @@ final class Service {
     }
   }
 
-  private static void problem(HttpExchange exchange, int status, String code, String detail)
+  private static void problem(
+      HttpExchange exchange, int status, String title, String code, String detail)
       throws IOException {
-    answer(exchange, status, Map.of("status", status, "code", code, "detail", detail));
+    byte[] problem =
+        JSON.writeValueAsBytes(
+            Map.of("title", title, "status", status, "detail", detail, "code", code));
+    answer(exchange, status, "application/problem+json", problem);
   }
 
   private static void answer(HttpExchange exchange, int status, Object body) throws IOException {

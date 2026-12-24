@@ -7,20 +7,20 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 @RestControllerAdvice
-class ApiExceptionHandler {
+class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
   /** The wait for a lock, or a pause inside a transaction, took too long. */
   private static final Set<String> OUT_OF_TIME = Set.of("55P03", "25P03");
@@ -29,8 +29,7 @@ class ApiExceptionHandler {
 
   @ExceptionHandler(ApiException.class)
   ProblemDetail handle(ApiException e) {
-    ProblemDetail problem = ProblemDetail.forStatusAndDetail(e.status(), e.getMessage());
-    problem.setProperty("code", e.code());
+    ProblemDetail problem = problem(e.status(), e.code(), e.getMessage());
     e.details().forEach(problem::setProperty);
     return problem;
   }
@@ -45,10 +44,10 @@ class ApiExceptionHandler {
   ResponseEntity<ProblemDetail> noDatabase(Exception e) {
     log.warn("The database did not answer: {}", e.toString());
     ProblemDetail problem =
-        ProblemDetail.forStatusAndDetail(
+        problem(
             HttpStatus.SERVICE_UNAVAILABLE,
+            "UNAVAILABLE",
             "No answer from the database. Repeat the request with the same Idempotency-Key");
-    problem.setProperty("code", "UNAVAILABLE");
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
         .header(HttpHeaders.RETRY_AFTER, "1")
         .body(problem);
@@ -56,22 +55,42 @@ class ApiExceptionHandler {
 
   @ExceptionHandler(UncategorizedSQLException.class)
   ResponseEntity<ProblemDetail> outOfTime(UncategorizedSQLException e) {
-    if (!OUT_OF_TIME.contains(String.valueOf(e.getSQLException().getSQLState()))) {
-      throw e;
-    }
-    return noDatabase(e);
+    return OUT_OF_TIME.contains(String.valueOf(e.getSQLException().getSQLState()))
+        ? noDatabase(e)
+        : ResponseEntity.internalServerError().body(unexpected(e));
   }
 
-  @ExceptionHandler({
-    MethodArgumentNotValidException.class,
-    MissingRequestHeaderException.class,
-    MethodArgumentTypeMismatchException.class,
-    HttpMessageNotReadableException.class
-  })
-  ProblemDetail invalid(Exception e) {
+  /** What Spring refuses by itself. A client goes by the code, so these need one too. */
+  @Override
+  protected ResponseEntity<Object> handleExceptionInternal(
+      Exception e, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
     ProblemDetail problem =
-        ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Request is not valid");
-    problem.setProperty("code", "INVALID_REQUEST");
+        switch (status.value()) {
+          case 404 -> problem(status, "NOT_FOUND", "No such address");
+          case 405 ->
+              problem(status, "METHOD_NOT_ALLOWED", "This address does not take this method");
+          case 415 -> problem(status, "NOT_JSON", "The body has to be JSON");
+          default ->
+              status.is4xxClientError()
+                  ? problem(status, "INVALID_REQUEST", "Request is not valid")
+                  : unexpected(e);
+        };
+    return new ResponseEntity<>(problem, headers, HttpStatusCode.valueOf(problem.getStatus()));
+  }
+
+  @ExceptionHandler(Exception.class)
+  ProblemDetail unexpected(Exception e) {
+    // A client that has hung up is no mistake of the sale.
+    if (!DisconnectedClientHelper.isClientDisconnectedException(e)) {
+      log.error("A request has failed", e);
+    }
+    return problem(
+        HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "The sale has made a mistake");
+  }
+
+  private static ProblemDetail problem(HttpStatusCode status, String code, String detail) {
+    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+    problem.setProperty("code", code);
     return problem;
   }
 }
