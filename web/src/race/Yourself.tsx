@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import ownAttack from "./own_attack.py?raw";
 
-export function Yourself() {
+export const Yourself = memo(function Yourself() {
   const [copied, setCopied] = useState(false);
   const text = ownAttack.trim().replace("http://localhost:18080", window.location.origin);
   const copy = async () => {
@@ -44,4 +44,4 @@ export function Yourself() {
       </div>
     </section>
   );
-}
+});

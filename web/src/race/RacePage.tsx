@@ -4,6 +4,7 @@ import { count, millis, plural } from "../lib/format";
 import { AllRequests } from "./AllRequests";
 import { Bot } from "./Bot";
 import {
+  answeredBy,
   type Lane,
   lastAnswer,
   longestLine,
@@ -12,7 +13,8 @@ import {
   tally,
   toLanes,
 } from "./model";
-import { Strip, slowdown } from "./Strip";
+import { slowdown, useReplay } from "./replay";
+import { Strip } from "./Strip";
 import { Yourself } from "./Yourself";
 
 type Of<T extends RaceStep["type"]> = Extract<RaceStep, { type: T }>["data"];
@@ -72,10 +74,11 @@ export function RacePage() {
 
   const complete = run.shots.length > 0 && run.shots.length === run.buyers;
   const lanes = useMemo(() => (complete ? toLanes(run.shots) : []), [complete, run.shots]);
-  // The last results keep their place while the next race runs, so the page does not jump.
+  // The last verdict keeps its place while the next race runs, so the page does not jump.
   const results = useRef<{ run: Run; lanes: Lane[] } | null>(null);
   if (stage === "over" && complete) results.current = { run, lanes };
   const finished = useCallback(() => setStage("over"), []);
+  const now = useReplay(lanes, stage === "replay", finished);
 
   const start = async () => {
     const abort = new AbortController();
@@ -129,16 +132,18 @@ export function RacePage() {
             <li data-lane="won">got it</li>
           </ul>
         </div>
-        <Strip
-          lanes={lanes}
-          linedUp={run.buyers || buyers}
-          replaying={stage === "replay"}
-          onFinished={finished}
-          picked={picked}
-        />
+        <Strip lanes={lanes} linedUp={run.buyers || buyers} now={now} picked={picked} />
+        {stage !== "empty" && (
+          <Groups
+            lanes={answeredBy(lanes, now)}
+            payments={stage === "over" ? run.payments : null}
+            picked={picked}
+            onPick={setPicked}
+          />
+        )}
         {results.current && (
           <div className="results" data-ready={stage === "over"}>
-            <Results {...results.current} picked={picked} onPick={setPicked} />
+            <Ruling run={results.current.run} />
             <AllRequests lanes={results.current.lanes} />
           </div>
         )}
@@ -196,16 +201,17 @@ function Controls(props: {
   );
 }
 
-function Results(props: {
-  run: Run;
+/** Counts the buyers who have their answer. During a replay that is a part of them. */
+function Groups(props: {
   lanes: Lane[];
+  /** Null until the race is over. */
+  payments: Run["payments"] | null;
   picked: Outcome | null;
   onPick: (outcome: Outcome | null) => void;
 }) {
-  const { run, lanes } = props;
+  const { lanes, payments } = props;
+  const over = payments !== null;
   const groups = tally(lanes);
-  const winner = lanes.find((lane) => lane.outcome === "won");
-  const paid = run.payments.filter((payment) => payment.status === 201).length;
 
   const group = (outcome: Outcome, title: string, text: string) => (
     <li>
@@ -224,37 +230,43 @@ function Results(props: {
   );
 
   return (
-    <>
-      <ul className="groups">
-        {group(
-          "won",
-          "got the seat",
-          winner
-            ? `Buyer ${winner.shot.buyer + 1} was first in line. They tried to pay ${plural(run.payments.length, "time")} at once and were charged ${paid === 1 ? "once" : plural(paid, "time")}.`
-            : "Nobody was served. That is a fault, but not a double sale.",
+    <ul className="groups">
+      {group("won", "got the seat", aboutTheWinner(lanes, payments))}
+      {group(
+        "waited",
+        "stood in line and lost",
+        over && groups.waited === 0
+          ? "Nobody had to wait for a turn this time."
+          : `They asked while the seat was still free and waited for their turn${over ? `, up to ${millis(longestLine(lanes))}` : ""}. When it came, the seat was gone.`,
+      )}
+      {group(
+        "late",
+        "found it taken",
+        over && groups.late === 0
+          ? "Nobody came after the seat was gone."
+          : "The seat was gone before their request was read. They got their answer after one look, without waiting in line.",
+      )}
+      {groups.failed > 0 &&
+        group(
+          "failed",
+          "got no clear answer",
+          "An error or a broken connection. They may ask again with the same key and nothing is bought twice.",
         )}
-        {groups.waited > 0 &&
-          group(
-            "waited",
-            "stood in line and lost",
-            `They asked while the seat was still free and waited for their turn, up to ${millis(longestLine(lanes))}. When it came, the seat was gone.`,
-          )}
-        {groups.late > 0 &&
-          group(
-            "late",
-            "found it taken",
-            "The seat was gone before their request was read. They got their answer after one look, without waiting in line.",
-          )}
-        {groups.failed > 0 &&
-          group(
-            "failed",
-            "got no clear answer",
-            "An error or a broken connection. They may ask again with the same key and nothing is bought twice.",
-          )}
-      </ul>
-      <Ruling run={run} />
-    </>
+    </ul>
   );
+}
+
+function aboutTheWinner(lanes: Lane[], payments: Run["payments"] | null): string {
+  const winner = lanes.find((lane) => lane.outcome === "won");
+  if (!winner) {
+    return payments
+      ? "Nobody was served. That is a fault, but not a double sale."
+      : "Only the first in line can get it.";
+  }
+  const first = `Buyer ${winner.shot.buyer + 1} was first in line.`;
+  if (!payments) return first;
+  const paid = payments.filter((payment) => payment.status === 201).length;
+  return `${first} They tried to pay ${plural(payments.length, "time")} at once and were charged ${paid === 1 ? "once" : plural(paid, "time")}.`;
 }
 
 function Ruling({ run }: { run: Run }) {

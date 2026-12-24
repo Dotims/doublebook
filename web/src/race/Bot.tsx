@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { type AuditStatus, auditStatus, type BotReport, botReport } from "../lib/api";
 import { count, plural } from "../lib/format";
 import { usePolled } from "../lib/polled";
@@ -27,7 +28,7 @@ const TRIES: Record<string, string> = {
   "provider-timeout": "The provider takes the money and does not say so",
 };
 
-export function Bot() {
+export const Bot = memo(function Bot() {
   const bot = usePolled<BotReport>(botReport, 5000);
   const audit = usePolled<AuditStatus>(auditStatus, 2000);
   return (
@@ -86,7 +87,7 @@ export function Bot() {
       )}
     </section>
   );
-}
+});
 
 const unanswered = (attacks: number) =>
   `${plural(attacks, "more attack")} of the bot could not be judged, because the sale did not answer.`;

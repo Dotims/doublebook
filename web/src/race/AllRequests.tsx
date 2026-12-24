@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { millis } from "../lib/format";
 import type { Lane } from "./model";
 import { verdictOf } from "./Strip";
 
 /** The same race as a table, for those who cannot or do not want to read the drawing. */
-export function AllRequests({ lanes }: { lanes: Lane[] }) {
+export const AllRequests = memo(function AllRequests({ lanes }: { lanes: Lane[] }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="requests" onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -40,4 +40,4 @@ export function AllRequests({ lanes }: { lanes: Lane[] }) {
       )}
     </details>
   );
-}
+});

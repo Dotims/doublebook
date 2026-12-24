@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { longestLine, type Shot, seatGoneAt, tally, ticks, toLanes } from "./model";
+import {
+  answeredBy,
+  lastAnswer,
+  longestLine,
+  type Shot,
+  seatGoneAt,
+  tally,
+  ticks,
+  toLanes,
+} from "./model";
 
 const shot = (buyer: number, end: number, rest: Partial<Shot>): Shot => ({
   buyer,
@@ -66,6 +75,21 @@ describe("lanes", () => {
       expect(lane.core).toBeGreaterThanOrEqual(lane.start);
       expect(lane.done).toBeLessThanOrEqual(lane.end);
     }
+  });
+});
+
+describe("the counters of a replay", () => {
+  it("grow with the answers and end where the result is", () => {
+    const failed = shot(2, 140, { status: 502, coreMs: null, phases: {} });
+    const lanes = toLanes([winner, waited, shot(1, 120, {}), shot(4, 130, {}), failed]);
+    const at = (now: number) => tally(answeredBy(lanes, now));
+
+    expect(at(0)).toEqual({ won: 0, waited: 0, late: 0, failed: 0 });
+    expect(at(99)).toEqual({ won: 0, waited: 1, late: 0, failed: 0 });
+    expect(at(100)).toEqual({ won: 1, waited: 1, late: 0, failed: 0 });
+    expect(at(125)).toEqual({ won: 1, waited: 1, late: 1, failed: 0 });
+    expect(at(lastAnswer(lanes))).toEqual(tally(lanes));
+    expect(at(Number.POSITIVE_INFINITY)).toEqual(tally(lanes));
   });
 });
 

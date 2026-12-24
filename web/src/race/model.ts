@@ -95,6 +95,10 @@ export const seatGoneAt = (lanes: Lane[]): number | null =>
 
 export const lastAnswer = (lanes: Lane[]): number => Math.max(0, ...lanes.map((lane) => lane.end));
 
+/** The buyers who have their answer by then. */
+export const answeredBy = (lanes: Lane[], now: number): Lane[] =>
+  lanes.filter((lane) => lane.end <= now);
+
 export function longestLine(lanes: Lane[]): number {
   return Math.max(
     0,

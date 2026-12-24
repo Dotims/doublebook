@@ -1,13 +1,12 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { millis } from "../lib/format";
-import { calm, colours, onThemeChange } from "../lib/theme";
-import { type Lane, lastAnswer, type Outcome, seatGoneAt, ticks } from "./model";
+import { colours, onThemeChange } from "../lib/theme";
+import { type Lane, type Outcome, seatGoneAt, ticks } from "./model";
+import { widthInMs } from "./replay";
 
 const COLOURS = ["hall", "lane", "muted", "held", "you", "ink"] as const;
 type Colours = Record<(typeof COLOURS)[number], string>;
 
-/** A race takes a few hundred ms, so the replay is slower than life. */
-const REPLAY_MS = 4200;
 const PX_PER_TICK = 84;
 /** Half of the widest label on the scale. */
 const HALF_TICK = 30;
@@ -28,22 +27,16 @@ interface Props {
   lanes: Lane[];
   /** Buyers at the start line while there is nothing to draw yet. */
   linedUp: number;
-  replaying: boolean;
-  onFinished: () => void;
+  /** What has happened by then is drawn. */
+  now: number;
   picked: Outcome | null;
 }
 
-/** A little room after the last answer. */
-const widthInMs = (lanes: Lane[]) => lastAnswer(lanes) * 1.015 || 1;
-
-export const slowdown = (lanes: Lane[]) => Math.max(1, REPLAY_MS / widthInMs(lanes));
-
 /** Every buyer is a lane, time runs to the right, and the core served them from top to bottom. */
-export function Strip({ lanes, linedUp, replaying, onFinished, picked }: Props) {
+export function Strip({ lanes, linedUp, now, picked }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [palette, setPalette] = useState<Colours | null>(null);
-  const [now, setNow] = useState(Number.POSITIVE_INFINITY);
   const [pointed, setPointed] = useState<number | null>(null);
 
   const duration = widthInMs(lanes);
@@ -69,26 +62,8 @@ export function Strip({ lanes, linedUp, replaying, onFinished, picked }: Props) 
     };
   }, []);
 
-  useEffect(() => {
-    setPointed(null);
-    if (!replaying) {
-      setNow(Number.POSITIVE_INFINITY);
-      return;
-    }
-    if (calm()) {
-      onFinished();
-      return;
-    }
-    const start = performance.now();
-    const speed = duration / REPLAY_MS;
-    let frame = requestAnimationFrame(function step(time) {
-      const shown = Math.max(0, time - start) * Math.min(1, speed);
-      setNow(shown);
-      if (shown < duration) frame = requestAnimationFrame(step);
-      else onFinished();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [replaying, duration, onFinished]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new race has other lanes
+  useEffect(() => setPointed(null), [lanes]);
 
   useEffect(() => {
     const context = canvas.current?.getContext("2d");

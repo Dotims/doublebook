@@ -46,6 +46,32 @@ test("a race ends with one winner and a verdict", async ({ page }) => {
   await expect(page.locator(".requests tbody tr")).toHaveCount(150);
 });
 
+test("the counters grow with the replay and end with the result", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Send 200 buyers" }).click();
+
+  const answered = await page.evaluate(async () => {
+    const seen: number[] = [];
+    while (!document.querySelector("[role=status]")?.textContent?.startsWith("Your race")) {
+      const counters = [...document.querySelectorAll(".group .big")];
+      seen.push(counters.reduce((sum, counter) => sum + Number(counter.textContent), 0));
+      await new Promise(requestAnimationFrame);
+    }
+    return seen;
+  });
+  expect(answered[0]).toBe(0);
+  expect(answered).toEqual(answered.toSorted((a, b) => a - b));
+  expect(new Set(answered).size).toBeGreaterThan(10);
+
+  await page.getByText("All 200 requests as a table").click();
+  for (const outcome of ["got the seat", "stood in line and lost", "found it taken"]) {
+    const rows = await page.getByRole("cell", { name: outcome }).count();
+    await expect(page.locator(".group", { hasText: outcome }).locator(".big")).toHaveText(
+      `${rows}`,
+    );
+  }
+});
+
 test("a seat that nobody bought is not called sold", async ({ page }) => {
   await showUnpaidRace(page, 9);
 
