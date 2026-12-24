@@ -15,11 +15,21 @@ import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 @Timeout(60)
 class LiveMapTest extends EdgeTest {
+
+  // A healthy edge may still be joining the feed, and until then every map is a 503.
+  @BeforeEach
+  void waitForTheFeed() throws Exception {
+    CORE_ANSWERS.put("/api/v1/events/10", json(404, "{}"));
+    while (send(request("/api/v1/events/10/live")).statusCode() != 404) {
+      Thread.sleep(100);
+    }
+  }
 
   @Test
   void visitorGetsASnapshotAndThenTheChanges() throws Exception {
