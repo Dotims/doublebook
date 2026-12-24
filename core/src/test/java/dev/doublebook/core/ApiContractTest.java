@@ -3,6 +3,7 @@ package dev.doublebook.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.zaxxer.hikari.HikariDataSource;
+import dev.doublebook.contract.Contract;
 import dev.doublebook.core.catalog.Catalog;
 import dev.doublebook.core.identity.TokenService;
 import java.net.URI;
@@ -15,13 +16,18 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,6 +53,10 @@ class ApiContractTest extends IntegrationTest {
   @Autowired TokenService tokens;
   @Autowired Catalog catalog;
   @Autowired DataSource database;
+
+  @Autowired
+  @Qualifier("requestMappingHandlerMapping")
+  RequestMappingHandlerMapping routes;
 
   @Test
   void sessionTakesNoInputAndReturnsAGeneratedPseudonym() throws Exception {
@@ -315,6 +325,28 @@ class ApiContractTest extends IntegrationTest {
         .isEqualTo(204);
   }
 
+  /** The edge answers the rest: the attacks, the live map and what the auditor says. */
+  @Test
+  void everyAddressIsDescribedAndNothingElseIs() {
+    Set<String> served = new TreeSet<>();
+    routes
+        .getHandlerMethods()
+        .keySet()
+        .forEach(route -> {
+          for (RequestMethod method : route.getMethodsCondition().getMethods()) {
+            for (String address : route.getPatternValues()) {
+              served.add(method + " " + address.replaceAll(":[^}]+}", "}"));
+            }
+          }
+        });
+    Set<String> described = Contract.requests();
+    described.removeIf(request -> request.matches(".*/(attacks|audit|live|openapi).*"));
+
+    assertThat(served)
+        .filteredOn(route -> route.contains("/api/"))
+        .containsExactlyElementsOf(described);
+  }
+
   /** Spring answers these by itself, before any code of the sale has seen them. */
   @Test
   void requestThatNobodyExpectsIsRefusedLikeEveryOther() throws Exception {
@@ -376,6 +408,7 @@ class ApiContractTest extends IntegrationTest {
 
   private static Reply send(HttpRequest request) throws Exception {
     HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    Contract.check(request.method(), request.uri().getRawPath(), response);
     String text = response.body();
     JsonNode body = text.isBlank() ? JSON.createObjectNode() : JSON.readTree(text);
     return new Reply(response.statusCode(), body, response.headers());

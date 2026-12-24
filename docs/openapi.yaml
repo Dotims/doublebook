@@ -1,0 +1,1008 @@
+openapi: 3.1.1
+info:
+  title: doublebook
+  version: 0.1.0
+  summary: A concert ticket sale that anyone may try to break
+  license: { name: MIT, identifier: MIT }
+  description: |
+    Buy a seat that is taken, buy one twice, repeat requests, alter tokens. Attacks on the logic of
+    the sale are welcome, and an auditor finds out whether one has worked. Denial of service, the
+    infrastructure and other visitors are out of bounds. There are no rewards.
+
+    What holds for every request:
+
+    - An error is a problem document (RFC 9457). Its `code` says what went wrong and does not change.
+    - What is not listed here is refused, under `/api/v1` with a 404 and `NOT_FOUND` or with a 405
+      and `METHOD_NOT_ALLOWED`. `HEAD` and `OPTIONS` work as usual.
+    - A 500 with `INTERNAL_ERROR` is a mistake of the sale itself.
+    - Answers are JSON unless this says otherwise, whatever the `Accept` header asks for.
+    - A body has at most 4096 bytes of UTF-8.
+    - An address gets 20 requests a second, and up to 100 at once after a pause.
+    - Holding and buying take an `Idempotency-Key`. The same request with the same key has 1 effect
+      and gets the first result again, with `Idempotent-Replay: true`. After a 502, a 503 or no
+      answer at all, repeat the request with the same key.
+servers:
+  - { url: "http://localhost:18080", description: What "make up" starts }
+tags:
+  - { name: sale, description: "Events, seats and holds" }
+  - { name: payment, description: Purchases and tickets }
+  - { name: attacks, description: Races that the sale runs against itself }
+  - { name: evidence, description: What the auditor has seen }
+
+paths:
+  /api/v1/events:
+    get:
+      tags: [sale]
+      operationId: listEvents
+      summary: All public sales
+      responses:
+        "200":
+          description: The events
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Event" } }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/arena/events:
+    post:
+      tags: [sale]
+      operationId: createArena
+      summary: Make an event of your own to attack
+      description: It takes holds for 15 minutes and is deleted soon after that.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seats, holdTtlSeconds]
+              properties:
+                seats: { type: integer, minimum: 1, maximum: 400 }
+                holdTtlSeconds: { type: integer, minimum: 1, maximum: 600 }
+            example: { seats: 40, holdTtlSeconds: 60 }
+      responses:
+        "201":
+          description: The new event
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404":
+          description: This instance has no arena
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [ARENA_DISABLED] } }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/NotJson" }
+        "429":
+          description: Too many arena events exist, or too many requests came from your address
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [ARENA_FULL, TOO_MANY_REQUESTS] } }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/events/{eventId}:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [sale]
+      operationId: getEvent
+      summary: One event
+      responses:
+        "200":
+          description: The event
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Event" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NoEvent" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/events/{eventId}/layout:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [sale]
+      operationId: getLayout
+      summary: The sections of the hall
+      description: It never changes, so it may be cached.
+      responses:
+        "200":
+          description: The sections, in the order of their seat numbers
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Section" } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NoEvent" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/events/{eventId}/seats:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [sale]
+      operationId: listSeats
+      summary: Every seat with its price and state
+      responses:
+        "200":
+          description: The seats, in the order of their numbers
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Seat" } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NoEvent" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/events/{eventId}/live:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    get:
+      tags: [sale]
+      operationId: followSeats
+      summary: The map as it changes
+      description: |
+        Server-sent events. The first one is `snapshot` with a `SeatsSnapshot`, every later one is
+        `seats` with a `SeatsChange`. When the stream ends, open a new one. It starts with a new
+        snapshot, so nothing is missed.
+      responses:
+        "200":
+          description: The stream
+          content:
+            text/event-stream: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NoEvent" }
+        "429":
+          description: Too many maps are open, or too many requests came from your address
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [TOO_MANY_STREAMS, TOO_MANY_REQUESTS] } }
+        "503":
+          description: The live map is not available right now
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [LIVE_MAP_UNAVAILABLE] } }
+
+  /api/v1/sessions:
+    post:
+      tags: [sale]
+      operationId: createSession
+      summary: Become a buyer
+      description: Nothing is asked and nothing is read from the request, so no personal data is stored.
+      responses:
+        "201":
+          description: A new buyer and the token that proves it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/events/{eventId}/holds:
+    parameters: [{ $ref: "#/components/parameters/EventId" }]
+    post:
+      tags: [sale]
+      operationId: holdSeats
+      summary: Hold 1 to 4 seats
+      description: All of the seats or none. A buyer has 1 live hold for an event.
+      security: [{ buyer: [] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seats]
+              properties:
+                seats:
+                  type: array
+                  minItems: 1
+                  maxItems: 4
+                  items: { type: integer, minimum: 1 }
+            example: { seats: [12, 13] }
+      responses:
+        "200":
+          description: The hold that an earlier request with this key has made
+          headers: { Idempotent-Replay: { $ref: "#/components/headers/IdempotentReplay" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Hold" }
+        "201":
+          description: The seats are yours until the hold ends
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Hold" }
+        "400": { $ref: "#/components/responses/InvalidKeyedRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: The event or a seat does not exist
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [EVENT_NOT_FOUND, SEAT_NOT_FOUND] } }
+        "409":
+          description: |
+            - `SEATS_TAKEN`: `taken` lists the seats that somebody else has.
+            - `HOLD_LIMIT`: you already hold seats for this event.
+            - `COOLDOWN`: your last hold on one of these seats has just run out, so others go first.
+            - `SALE_CLOSED`: the event takes no more holds.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [SEATS_TAKEN, HOLD_LIMIT, COOLDOWN, SALE_CLOSED] } }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/NotJson" }
+        "422": { $ref: "#/components/responses/KeyReused" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/holds/{holdId}:
+    parameters: [{ $ref: "#/components/parameters/HoldId" }]
+    get:
+      tags: [sale]
+      operationId: getHold
+      summary: One of your holds
+      security: [{ buyer: [] }]
+      responses:
+        "200":
+          description: The hold
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Hold" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NoHold" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      tags: [sale]
+      operationId: releaseHold
+      summary: Give the seats back
+      security: [{ buyer: [] }]
+      responses:
+        "204": { description: The seats are free }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NoHold" }
+        "409":
+          description: The payment is already on its way
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [HOLD_CHECKED_OUT] } }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/holds/{holdId}/checkout:
+    parameters: [{ $ref: "#/components/parameters/HoldId" }]
+    post:
+      tags: [payment]
+      operationId: checkOut
+      summary: Pay for a hold
+      description: |
+        The answer waits a moment for the payment provider. If the purchase is still `PENDING` by
+        then, ask for it until it has ended.
+      security: [{ buyer: [] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [card]
+              properties:
+                card:
+                  type: string
+                  pattern: "^[a-z]{2,20}$"
+                  description: |
+                    A test card, which decides how the provider behaves. `ok` pays and `declined`
+                    does not. `slow`, `hangs`, `errors`, `silent`, `repeats`, `reorders`,
+                    `underpays` and `late` are the ways in which a provider can make trouble.
+            example: { card: ok }
+      responses:
+        "200":
+          description: The purchase that an earlier request with this key has made
+          headers: { Idempotent-Replay: { $ref: "#/components/headers/IdempotentReplay" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Purchase" }
+        "201":
+          description: The purchase, in any of its states
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Purchase" }
+        "400": { $ref: "#/components/responses/InvalidKeyedRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NoHold" }
+        "409":
+          description: |
+            - `HOLD_CHECKED_OUT`: another request is already paying for this hold.
+            - `HOLD_LOST`: the hold has ended and its seats are gone.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [HOLD_CHECKED_OUT, HOLD_LOST] } }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/NotJson" }
+        "422": { $ref: "#/components/responses/KeyReused" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/purchases/{purchaseId}:
+    parameters:
+      - { name: purchaseId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [payment]
+      operationId: getPurchase
+      summary: One of your purchases
+      security: [{ buyer: [] }]
+      responses:
+        "200":
+          description: The purchase
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Purchase" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: You have no such purchase
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [PURCHASE_NOT_FOUND] } }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/tickets:
+    get:
+      tags: [payment]
+      operationId: listTickets
+      summary: All of your tickets
+      security: [{ buyer: [] }]
+      responses:
+        "200":
+          description: The tickets
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Ticket" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/webhooks/payments:
+    post:
+      tags: [payment]
+      operationId: takeNotice
+      summary: Where the payment provider reports
+      description: |
+        Forge one if you can. A notice decides nothing. It only makes the sale ask the provider.
+      parameters:
+        - name: Payment-Signature
+          in: header
+          required: true
+          description: |
+            `t=<seconds>,v1=<hex>`, where the second part is the HMAC-SHA256 of `<seconds>.<body>`
+            under a secret that the provider and the sale share. It is good for 5 minutes.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, type, payment]
+              properties:
+                id: { type: string, pattern: "^[A-Za-z0-9_-]{8,64}$" }
+                type: { type: string, pattern: "^payment\\.[a-z]{2,20}$" }
+                payment:
+                  type: object
+                  required: [reference]
+                  properties:
+                    reference: { type: string, format: uuid, description: The purchase }
+                    capturedCents: { type: integer }
+                    refundedCents: { type: integer }
+      responses:
+        "204": { description: Taken }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401":
+          description: The payment provider did not sign this
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [INVALID_SIGNATURE] } }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/attacks:
+    get:
+      tags: [attacks]
+      operationId: getAttacks
+      summary: What the bot has tried so far
+      responses:
+        "200":
+          description: Its attempts and the last result of every attack
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttackReport" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/NoAttacks" }
+
+  /api/v1/attacks/last-race:
+    get:
+      tags: [attacks]
+      operationId: getLastRace
+      summary: The latest race for one seat
+      responses:
+        "200":
+          description: One `RaceStep` in every line
+          content:
+            application/x-ndjson: { schema: { type: string } }
+        "404":
+          description: Nobody has raced since the start
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [NO_RACE_YET] } }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/NoAttacks" }
+
+  /api/v1/attacks/race-one-seat:
+    post:
+      tags: [attacks]
+      operationId: raceForOneSeat
+      summary: Send a crowd at one seat
+      description: |
+        The race takes place in an event of its own. The steps arrive as they happen. The last one is
+        the verdict of the auditor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [buyers]
+              properties: { buyers: { type: integer, minimum: 2, maximum: 500 } }
+            example: { buyers: 200 }
+      responses:
+        "200":
+          description: One `RaceStep` in every line
+          content:
+            application/x-ndjson: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "429":
+          description: |
+            - `RACE_IN_PROGRESS`: your previous race is still running.
+            - `ATTACKS_BUSY`: 2 other visitors are racing.
+            - `TOO_MANY_REQUESTS`: too many requests came from your address.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [RACE_IN_PROGRESS, ATTACKS_BUSY, TOO_MANY_REQUESTS] } }
+        "503":
+          description: The attack service is not running, or the challenge is paused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+                properties: { code: { enum: [ATTACKS_UNAVAILABLE, CHALLENGE_PAUSED] } }
+
+  /api/v1/audit/status:
+    get:
+      tags: [evidence]
+      operationId: getAuditStatus
+      summary: How far the auditor has got
+      responses:
+        "200":
+          description: What it has read and how many violations it has found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditStatus" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+
+  /api/v1/audit/violations:
+    get:
+      tags: [evidence]
+      operationId: listViolations
+      summary: Every broken rule with its evidence
+      responses:
+        "200":
+          description: The violations. The list is empty as long as nobody has won
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Violation" } }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/NoAnswer" }
+
+  /api/v1/openapi.yaml:
+    get:
+      tags: [evidence]
+      operationId: getDescription
+      summary: This description
+      responses:
+        "200":
+          description: The file
+          content:
+            application/yaml: { schema: { type: string } }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+components:
+  securitySchemes:
+    buyer:
+      type: http
+      scheme: bearer
+      description: The token of a session. Altering it is one of the attacks.
+
+  parameters:
+    EventId: { name: eventId, in: path, required: true, schema: { type: integer, format: int64 } }
+    HoldId: { name: holdId, in: path, required: true, schema: { type: string, format: uuid } }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Your own name for this request, such as a random UUID. Visible ASCII characters.
+      schema: { type: string, minLength: 8, maxLength: 128 }
+
+  headers:
+    IdempotentReplay:
+      description: Says that nothing was done again
+      required: true
+      schema: { type: string, const: "true" }
+    RetryAfter:
+      description: How many seconds to wait
+      required: true
+      schema: { type: integer }
+
+  responses:
+    InvalidRequest:
+      description: The address or the body is not valid, or the body is not text
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [INVALID_REQUEST, NOT_TEXT] } }
+    InvalidKeyedRequest:
+      description: The address, the body or the key is not valid, or the body is not text
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [INVALID_REQUEST, INVALID_IDEMPOTENCY_KEY, NOT_TEXT] } }
+    Unauthorized:
+      description: The token is missing, altered or too old
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [UNAUTHORIZED] } }
+    NoEvent:
+      description: There is no such event
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [EVENT_NOT_FOUND] } }
+    NoHold:
+      description: You have no such hold. What belongs to somebody else does not exist for you
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [HOLD_NOT_FOUND] } }
+    TooLarge:
+      description: The body is too large
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [BODY_TOO_LARGE] } }
+    NotJson:
+      description: The `Content-Type` is not JSON
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [NOT_JSON] } }
+    KeyReused:
+      description: This key was used for a different request
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [IDEMPOTENCY_KEY_REUSED] } }
+    TooManyRequests:
+      description: Too many requests came from your address
+      headers: { Retry-After: { $ref: "#/components/headers/RetryAfter" } }
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [TOO_MANY_REQUESTS] } }
+    NoAnswer:
+      description: |
+        Nobody knows whether the request had an effect. Repeat it with the same `Idempotency-Key`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [NO_ANSWER] } }
+    Unavailable:
+      description: |
+        - `UNAVAILABLE`: no answer from the database. Repeat the request with the same
+          `Idempotency-Key`.
+        - `NOT_READY`: the sale is starting and takes no requests yet.
+        - `CHALLENGE_PAUSED`: nothing can be changed for now. Everything can still be read.
+      headers:
+        Retry-After:
+          description: How many seconds to wait. Only with `UNAVAILABLE`
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [UNAVAILABLE, NOT_READY, CHALLENGE_PAUSED] } }
+    NoAttacks:
+      description: The attack service is not running right now
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+            properties: { code: { enum: [ATTACKS_UNAVAILABLE] } }
+
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, detail, code]
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: The same in words }
+        code: { type: string }
+        taken:
+          type: array
+          items: { type: integer }
+          description: Only with `SEATS_TAKEN`. The seats that somebody else has
+        refusedBy:
+          enum: [look, guard]
+          description: |
+            Only with `SEATS_TAKEN`. `look` if the seat was gone when the request came in, `guard`
+            if the request lost a race for it.
+        retryAfterSeconds: { type: integer, description: Only with `COOLDOWN` }
+    Event:
+      type: object
+      required: [id, name, holdTtlSeconds, payTtlSeconds, maxTtlSeconds, seats, closesAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        holdTtlSeconds: { type: integer, description: How long a hold lasts }
+        payTtlSeconds: { type: integer, description: How much longer it lasts once it is checked out }
+        maxTtlSeconds: { type: integer, description: No hold lasts longer than this }
+        seats: { type: integer, description: Seats are numbered from 1 to this }
+        closesAt: { type: string, format: date-time, description: No holds after this }
+    Section:
+      type: object
+      required: [name, firstSeat, rows, cols, priceCents]
+      properties:
+        name: { type: string }
+        firstSeat: { type: integer, description: The others follow row by row }
+        rows: { type: integer }
+        cols: { type: integer, description: Only the last row may be shorter }
+        priceCents: { type: integer }
+    Seat:
+      type: object
+      required: ["no", section, row, col, priceCents, status, version]
+      properties:
+        "no": { type: integer }
+        section: { type: string }
+        row: { type: integer }
+        col: { type: integer }
+        priceCents: { type: integer }
+        status: { enum: [FREE, HELD, SOLD] }
+        version: { type: integer, format: int64, description: How often the seat has changed }
+    SeatsSnapshot:
+      type: object
+      required: [seats]
+      properties:
+        seats:
+          type: string
+          pattern: "^[FHS]*$"
+          description: "One letter for each seat, from seat 1 on. F is free, H is held, S is sold"
+    SeatsChange:
+      type: object
+      description: The seats that have changed, by their new state
+      required: [F, H, S]
+      properties:
+        F: { type: array, items: { type: integer } }
+        H: { type: array, items: { type: integer } }
+        S: { type: array, items: { type: integer } }
+    Session:
+      type: object
+      required: [buyerId, pseudonym, token, expiresAt]
+      properties:
+        buyerId: { type: string, format: uuid }
+        pseudonym: { type: string }
+        token: { type: string }
+        expiresAt: { type: string, format: date-time }
+    Hold:
+      type: object
+      required: [holdId, eventId, seats, status, expiresAt, serverTime, purchaseId]
+      properties:
+        holdId: { type: string, format: uuid }
+        eventId: { type: integer, format: int64 }
+        seats: { type: array, items: { type: integer } }
+        status:
+          enum: [ACTIVE, CONVERTED, RELEASED, EXPIRED]
+          description: "`CONVERTED` means that the seats were bought"
+        expiresAt: { type: string, format: date-time }
+        serverTime:
+          type: string
+          format: date-time
+          description: The clock that decides. Compare `expiresAt` with this one
+        purchaseId:
+          type: [string, "null"]
+          format: uuid
+          description: Null until the hold is checked out
+    Purchase:
+      type: object
+      required: [purchaseId, holdId, status, amountCents, tickets, history]
+      properties:
+        purchaseId: { type: string, format: uuid }
+        holdId: { type: string, format: uuid }
+        status:
+          enum: [PENDING, PAID, FAILED, REFUND_PENDING, REFUNDED]
+          description: |
+            `PAID` comes with a ticket for every seat, and `FAILED` means that no money was taken.
+            The money goes back if it was taken and the seats cannot be given for it.
+        amountCents: { type: integer }
+        tickets: { type: array, items: { $ref: "#/components/schemas/Ticket" } }
+        history: { type: array, items: { $ref: "#/components/schemas/PurchaseStep" } }
+    PurchaseStep:
+      type: object
+      required: [at, what, cents, times, request]
+      properties:
+        at: { type: string, format: date-time }
+        what:
+          type: string
+          description: |
+            `ANSWER_...` is what the provider said when it was asked, `NOTICE_...` is what it
+            reported by itself, and anything else is what the sale made of it.
+        cents: { type: [integer, "null"], description: The money this step is about }
+        times: { type: integer, description: How often it has happened }
+        request:
+          type: [integer, "null"]
+          description: "Which request to the provider this is about, counted from 1"
+    Ticket:
+      type: object
+      required: [ticketId, eventId, seatNo, status]
+      properties:
+        ticketId: { type: string, format: uuid }
+        eventId: { type: integer, format: int64 }
+        seatNo: { type: integer }
+        status: { enum: [VALID, VOID] }
+    AttackReport:
+      type: object
+      required: [startedAt, runs, attempts, broken, unclear, latest]
+      properties:
+        startedAt: { type: string, format: date-time }
+        runs: { type: integer, description: Attacks with a clear result }
+        attempts: { type: integer }
+        broken: { type: integer, description: Attacks that got through }
+        unclear: { type: integer, description: Attacks that could not be finished }
+        latest:
+          type: array
+          items:
+            type: object
+            required: [name, attempts, observed, outcome]
+            properties:
+              name: { type: string }
+              attempts: { type: integer }
+              observed: { type: string }
+              outcome: { enum: [HELD, BROKEN, UNCLEAR], description: "`HELD` means that the sale held" }
+    RaceStep:
+      description: Times are in milliseconds since the start of the race.
+      oneOf:
+        - { $ref: "#/components/schemas/RaceStart" }
+        - { $ref: "#/components/schemas/RaceShot" }
+        - { $ref: "#/components/schemas/RaceCheckout" }
+        - { $ref: "#/components/schemas/RaceSeat" }
+        - { $ref: "#/components/schemas/RaceVerdict" }
+        - { $ref: "#/components/schemas/RaceFailed" }
+    RaceStart:
+      type: object
+      required: [type, data]
+      properties:
+        type: { const: start }
+        data:
+          type: object
+          required: [event, buyers]
+          properties: { event: { type: integer }, buyers: { type: integer } }
+    RaceShot:
+      type: object
+      description: One buyer asked for the seat and got an answer
+      required: [type, data]
+      properties:
+        type: { const: shot }
+        data:
+          type: object
+          required: [buyer, startMs, coreMs, endMs, status, code, refusedBy, phases]
+          properties:
+            buyer: { type: integer, description: Counted from 0 }
+            startMs: { type: number }
+            coreMs:
+              type: [number, "null"]
+              description: "When the core picked the request up, by the clock of the core"
+            endMs: { type: number }
+            status: { type: integer }
+            code: { type: string }
+            refusedBy: { enum: ["", look, guard] }
+            phases:
+              type: object
+              description: Where the core spent the time
+              additionalProperties: { type: number }
+    RaceCheckout:
+      type: object
+      description: The winner tried to pay
+      required: [type, data]
+      properties:
+        type: { const: checkout }
+        data:
+          type: object
+          required: [copy, startMs, endMs, status, code]
+          properties:
+            copy: { type: integer }
+            startMs: { type: number }
+            endMs: { type: number }
+            status: { type: integer }
+            code: { type: string }
+    RaceSeat:
+      type: object
+      description: How the seat ended
+      required: [type, data]
+      properties:
+        type: { const: seat }
+        data:
+          type: object
+          required: [status, version, tickets]
+          properties:
+            status: { enum: [FREE, HELD, SOLD] }
+            version: { type: integer }
+            tickets:
+              type: [integer, "null"]
+              description: How many valid tickets the buyers have. Null if the sale did not say
+    RaceVerdict:
+      type: object
+      description: What the auditor says about it
+      required: [type, data]
+      properties:
+        type: { const: verdict }
+        data:
+          type: object
+          required: [obstacle, newViolations, eventsChecked, requestsRead, secondsAfterTheRace]
+          properties:
+            obstacle:
+              type: [string, "null"]
+              description: "Why there is no verdict, if there is none"
+            newViolations: { type: integer }
+            eventsChecked: { type: integer }
+            requestsRead: { type: integer }
+            secondsAfterTheRace: { type: number }
+    RaceFailed:
+      type: object
+      required: [type, data]
+      properties:
+        type: { const: failed }
+        data: { type: object, required: [reason], properties: { reason: { type: string } } }
+    AuditStatus:
+      type: object
+      required:
+        - startedAt
+        - lastCheckAt
+        - secondsSinceLastCheck
+        - checksRun
+        - eventsChecked
+        - seatsTracked
+        - stateChecks
+        - violations
+        - blind
+        - feedLagSeconds
+        - wire
+        - money
+      properties:
+        startedAt: { type: string, format: date-time }
+        lastCheckAt: { type: [string, "null"], format: date-time }
+        secondsSinceLastCheck: { type: [number, "null"] }
+        checksRun: { type: integer }
+        eventsChecked: { type: integer, description: Changes of seats }
+        seatsTracked: { type: integer }
+        stateChecks: { type: integer, description: How many rules are checked every time }
+        violations: { type: integer }
+        blind:
+          type: boolean
+          description: Something is hidden from the auditor. Its silence means nothing until this ends
+        feedLagSeconds: { type: number }
+        wire:
+          description: What the edge has recorded. Null if the auditor was not given the record
+          oneOf: [{ $ref: "#/components/schemas/WireStatus" }, { type: "null" }]
+        money:
+          description: The books of the provider. Null if the auditor was not given them
+          oneOf: [{ $ref: "#/components/schemas/MoneyStatus" }, { type: "null" }]
+    WireStatus:
+      type: object
+      required:
+        - attempts
+        - granted
+        - refused
+        - unanswered
+        - missing
+        - unchecked
+        - edgesLost
+        - completeUntil
+        - lagSeconds
+      properties:
+        attempts: { type: integer, description: Requests to hold or buy a seat or to give one back }
+        granted: { type: integer }
+        refused: { type: integer }
+        unanswered: { type: integer, description: The visitor was not told how it went }
+        missing: { type: integer, description: Recorded by the edge and never read by the auditor }
+        unchecked: { type: integer, description: Successes whose event is gone }
+        edgesLost: { type: integer, description: Edges that stopped without closing their record }
+        completeUntil: { type: [string, "null"], format: date-time }
+        lagSeconds: { type: number }
+    MoneyStatus:
+      type: object
+      required: [payments, capturedCents, refundedCents, unchecked, completeUntil, lagSeconds]
+      properties:
+        payments: { type: integer }
+        capturedCents: { type: integer }
+        refundedCents: { type: integer }
+        unchecked: { type: integer, description: Payments whose event is gone }
+        completeUntil: { type: [string, "null"], format: date-time }
+        lagSeconds: { type: number }
+    Violation:
+      type: object
+      required: [id, invariant, checkId, subject, message, detectedAt, endedAt, details, evidence, draftPath]
+      properties:
+        id: { type: integer }
+        invariant: { type: string, description: "The rule that was broken, such as I1" }
+        checkId: { type: string }
+        subject: { type: string, description: "What it is about, such as a seat" }
+        message: { type: string }
+        detectedAt: { type: string, format: date-time }
+        endedAt: { type: [string, "null"], format: date-time }
+        details: { description: What the check has found }
+        evidence: { description: A copy of the rows and events around it }
+        draftPath: { type: [string, "null"], description: The draft of the incident report }

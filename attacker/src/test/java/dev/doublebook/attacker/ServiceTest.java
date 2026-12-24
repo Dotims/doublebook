@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.doublebook.contract.Contract;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -137,19 +138,26 @@ class ServiceTest {
   }
 
   private HttpResponse<String> race(String body) throws Exception {
-    return HttpClient.newHttpClient()
-        .send(
-            HttpRequest.newBuilder(address.resolve("/api/v1/attacks/race-one-seat"))
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
+    return send("POST", "/api/v1/attacks/race-one-seat", body);
   }
 
   private HttpResponse<String> get(String path) throws Exception {
-    return HttpClient.newHttpClient()
-        .send(
-            HttpRequest.newBuilder(address.resolve(path)).build(),
-            HttpResponse.BodyHandlers.ofString());
+    return send("GET", path, "");
+  }
+
+  private HttpResponse<String> send(String method, String path, String body) throws Exception {
+    HttpResponse<String> answer =
+        HttpClient.newHttpClient()
+            .send(
+                HttpRequest.newBuilder(address.resolve(path))
+                    .method(method, HttpRequest.BodyPublishers.ofString(body))
+                    .build(),
+                HttpResponse.BodyHandlers.ofString());
+    Contract.check(method, path, answer);
+    if (answer.headers().firstValue("Content-Type").orElseThrow().equals("application/x-ndjson")) {
+      answer.body().lines().forEach(step -> Contract.checkMessage("RaceStep", step));
+    }
+    return answer;
   }
 
   private void hold(HttpExchange exchange) throws IOException {

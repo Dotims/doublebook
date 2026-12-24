@@ -20,3 +20,4 @@ Each record has the context, the decision, the alternatives that were rejected a
 | [0014](0014-tickets-compared-with-money.md) | Tickets are compared with the provider's own ledger |
 | [0015](0015-random-orders-histories-and-faults.md) | Random orders, histories of buyers and faults as tests |
 | [0016](0016-time-limits.md) | Every wait for the database ends by itself |
+| [0017](0017-description-of-the-api.md) | The public API is described by hand, and tests hold it to the description |

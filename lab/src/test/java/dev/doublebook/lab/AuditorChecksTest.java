@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -158,6 +159,11 @@ class AuditorChecksTest {
     core = database.asCore();
     HEALTHY_SALE.forEach(statement -> core.sql(statement).update());
     auditor = database.auditor(drafts, Duration.ofSeconds(10));
+  }
+
+  @AfterEach
+  void auditorSpeaksAsDescribed() {
+    Told.asDescribed(auditor);
   }
 
   @Test

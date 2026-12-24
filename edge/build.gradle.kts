@@ -4,6 +4,7 @@ plugins { id("org.springframework.boot") }
 val site = rootProject.layout.projectDirectory.dir("web/dist")
 
 tasks.processResources {
+  from(rootProject.file("docs/openapi.yaml"))
   from(site) { into("static") }
   from(site) {
     include("index.html")
@@ -17,6 +18,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-actuator")
   implementation("org.apache.kafka:kafka-clients")
 
+  testImplementation(project(":contract"))
   testImplementation("org.springframework.boot:spring-boot-starter-test")
   testImplementation("org.testcontainers:testcontainers-kafka")
 }

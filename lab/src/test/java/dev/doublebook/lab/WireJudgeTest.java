@@ -199,6 +199,7 @@ class WireJudgeTest {
   void close() {
     edge.close();
     auditor.runOnce();
+    Told.asDescribed(auditor);
     auditor.close();
   }
 

@@ -6,6 +6,7 @@ dependencies {
 
   testImplementation(project(":attacker"))
   testImplementation(project(":auditor"))
+  testImplementation(project(":contract"))
   testImplementation(project(":payment-sim"))
   testImplementation("org.springframework.boot:spring-boot-starter-test")
   testImplementation("org.springframework.boot:spring-boot-starter-flyway")

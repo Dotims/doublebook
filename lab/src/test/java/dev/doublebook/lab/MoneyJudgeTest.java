@@ -63,6 +63,7 @@ class MoneyJudgeTest {
 
   @AfterEach
   void close() throws Exception {
+    Told.asDescribed(auditor);
     core.close();
     middleman.close();
     provider.close();

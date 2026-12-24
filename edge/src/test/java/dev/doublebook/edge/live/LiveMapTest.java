@@ -2,6 +2,7 @@ package dev.doublebook.edge.live;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.doublebook.contract.Contract;
 import dev.doublebook.edge.EdgeTest;
 import java.io.BufferedReader;
 import java.io.InputStream;
@@ -40,9 +41,13 @@ class LiveMapTest extends EdgeTest {
             "[{\"no\":1,\"status\":\"SOLD\",\"version\":2},{\"no\":2,\"status\":\"FREE\",\"version\":0}]"));
 
     try (BufferedReader stream = watch(11)) {
-      assertThat(data(stream)).isEqualTo("{\"seats\":\"SF\"}");
+      String snapshot = data(stream);
+      assertThat(snapshot).isEqualTo("{\"seats\":\"SF\"}");
       publish(11, 2, 1, "SEAT_HELD");
-      assertThat(data(stream)).isEqualTo("{\"F\":[],\"H\":[2],\"S\":[]}");
+      String change = data(stream);
+      assertThat(change).isEqualTo("{\"F\":[],\"H\":[2],\"S\":[]}");
+      Contract.checkMessage("SeatsSnapshot", snapshot);
+      Contract.checkMessage("SeatsChange", change);
       publish(11, 2, 2, "SEAT_EXTENDED");
       publish(11, 2, 3, "SEAT_FREED");
       assertThat(data(stream)).isEqualTo("{\"F\":[2],\"H\":[],\"S\":[]}");

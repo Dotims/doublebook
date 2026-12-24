@@ -14,8 +14,9 @@ export const Yourself = memo(function Yourself() {
       <div>
         <h2>Bring your own attack</h2>
         <p className="lead">
-          The API is open. You need no account, and the sale never asks who you are. This script
-          needs nothing but Python and is a place to start.
+          The API is open, and <a href="/api/v1/openapi.yaml">openapi.yaml</a> describes every
+          request. You need no account, and the sale never asks who you are. This script needs
+          nothing but Python and is a place to start.
         </p>
         <h3>Fair game</h3>
         <p>

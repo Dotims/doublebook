@@ -42,7 +42,7 @@ make attack   # 16 attacks from the command line, then the auditor's verdict
 make judge    # the same race against a broken core, which the auditor has to catch
 ```
 
-`make down` stops the stack and deletes its data. On the page you can send up to 500 buyers at one seat, buy a seat yourself, and copy a short Python script as a start for an attack of your own.
+`make down` stops the stack and deletes its data. On the page you can send up to 500 buyers at one seat, buy a seat yourself, and copy a short Python script as a start for an attack of your own. [The description of the API](docs/openapi.yaml) lists every request and every error code, and the tests compare it with real answers.
 
 Part of what `make attack` prints:
 
@@ -129,7 +129,7 @@ A purchase with a payment provider that takes the money and does not answer the 
 
 ## Decisions
 
-Five of the [16 records](docs/decisions/README.md), each with the alternatives that were rejected:
+Five of the [17 records](docs/decisions/README.md), each with the alternatives that were rejected:
 
 - [0003](docs/decisions/0003-database-clock-and-clock-free-safety.md) Deadlines come from the clock of the database, and selling a seat reads no clock. A wrong clock can end a hold early or late, but it cannot give a seat 2 owners.
 - [0006](docs/decisions/0006-idempotency.md) The key of a request is stored in the transaction that does the work, so a crash cannot leave one without the other.

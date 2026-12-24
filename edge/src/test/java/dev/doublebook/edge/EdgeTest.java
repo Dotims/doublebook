@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.doublebook.contract.Contract;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -112,8 +113,14 @@ public abstract class EdgeTest {
     return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
   }
 
-  protected static HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
-    return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+  /** The stub makes its answers up. What the edge refuses by itself has to be as described. */
+  protected static HttpResponse<String> send(HttpRequest.Builder builder) throws Exception {
+    HttpRequest request = builder.build();
+    HttpResponse<String> answer = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    if (answer.headers().firstValue("Content-Type").orElse("").startsWith("application/problem")) {
+      Contract.check(request.method(), request.uri().getRawPath(), answer);
+    }
+    return answer;
   }
 
   protected static Answer json(int status, String body) {
