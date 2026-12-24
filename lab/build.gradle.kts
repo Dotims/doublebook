@@ -15,3 +15,14 @@ dependencies {
   testRuntimeOnly("org.flywaydb:flyway-database-postgresql")
   testImplementation("org.postgresql:postgresql")
 }
+
+// Breaking things takes minutes, so it is a task of its own.
+tasks.test { useJUnitPlatform { excludeTags("faults") } }
+
+tasks.register<Test>("faults") {
+  description = "Breaks the core, its database and the network while buyers use the sale."
+  group = "verification"
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  useJUnitPlatform { includeTags("faults") }
+}

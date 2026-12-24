@@ -6,7 +6,7 @@ SECRETS = POSTGRES_PASSWORD CORE_DB_PASSWORD AUDITOR_DB_PASSWORD DOUBLEBOOK_TOKE
 
 WEB_SOURCES = $(shell find web/src web/public -type f) web/index.html web/vite.config.ts
 
-.PHONY: build test judge fmt secrets up down attack bench e2e ci
+.PHONY: build test judge faults fmt secrets up down attack bench e2e ci
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci --no-audit --no-fund
@@ -23,6 +23,9 @@ test: ## Unit and integration tests (needs Docker)
 
 judge: ## Prove the auditor: real core passes, broken core is caught
 	$(GRADLE) :lab:test --rerun
+
+faults: ## Break the core, its database, the broker and the network under a busy sale (about 6 minutes)
+	$(GRADLE) :lab:faults --rerun
 
 fmt: web/node_modules ## Format the sources
 	$(GRADLE) spotlessApply
