@@ -61,6 +61,28 @@ test("half of the money buys nothing and goes back", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /^Your ticket/ })).toHaveCount(0);
 });
 
+test("a sale that does not answer is asked again for the same seats", async ({ page }) => {
+  const keys: (string | undefined)[] = [];
+  await page.route("**/api/v1/events/*/holds", async (route) => {
+    keys.push(route.request().headers()["idempotency-key"]);
+    // The first request arrives, but its answer is lost. The second one finds no database.
+    if (keys.length === 1) await route.fetch();
+    if (keys.length < 3) {
+      await route.fulfill({ status: 503, json: { status: 503, code: "UNAVAILABLE" } });
+    } else {
+      await route.continue();
+    }
+  });
+  await findSeats(page, "2");
+
+  await page.getByRole("button", { name: "Hold 2 seats" }).click();
+  await expect(page.getByText("The sale does not answer. Asking again.")).toBeVisible();
+
+  await expect(page.getByRole("timer")).toBeVisible();
+  await expect(page.getByText("The sale does not answer")).toHaveCount(0);
+  expect(new Set(keys).size).toBe(1);
+});
+
 test("a payment goes on while the page is loaded again", async ({ page }) => {
   await payOneSeat(page, "needs 2 seconds");
   await expect(money(page)).toContainText("Waiting for the provider");

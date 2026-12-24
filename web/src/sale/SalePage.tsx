@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ApiError,
   checkout,
   currentHold,
   type Hold,
   holdSeats,
+  isUndecided,
   knownVisitor,
   layout,
   type Purchase,
@@ -30,6 +31,7 @@ const PANEL_WIDTH = 380;
 /** The button that closes a section lies over the map of a phone. */
 const CLOSE_HEIGHT = 64;
 
+const SILENCE = "The sale does not answer. Asking again.";
 const NONE: ReadonlySet<number> = new Set();
 const CHOOSING: Step = { name: "choosing" };
 
@@ -92,7 +94,7 @@ function seatsOf(step: Step): number[] | null {
 }
 
 function messageOf(e: unknown): string {
-  if (!(e instanceof ApiError)) return "The sale did not answer. Try again.";
+  if (!(e instanceof ApiError) || isUndecided(e)) return "The sale did not answer. Try again.";
   const wait = e.details.retryAfterSeconds;
   if (e.code !== "COOLDOWN" || typeof wait !== "number") return `${e.message}.`;
   return `Your last hold on these seats ran out, so others go first for ${plural(wait, "second")}.`;
@@ -109,6 +111,8 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
   const live = useSyncExternalStore(seats.onStatus, seats.isLive);
   const wide = useSyncExternalStore(onWide, isWide);
   const [panelHeight, setPanelHeight] = useState(0);
+  /** A request for seats whose answer never came. */
+  const undecided = useRef<{ seats: string; key: string } | null>(null);
 
   const held = seatsOf(step);
   const own = useMemo(
@@ -203,12 +207,21 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
   const hold = async () => {
     setNotice(null);
     setStep({ name: "asking" });
+    const wanted = [...chosen].sort((a, b) => a - b);
+    // The same seats after a silence are the same request, or the first one would be in the way.
+    if (undecided.current?.seats !== String(wanted)) {
+      undecided.current = { seats: String(wanted), key: crypto.randomUUID() };
+    }
     try {
-      const made = await holdSeats(sale.id, [...chosen]);
+      const { key } = undecided.current;
+      const made = await holdSeats(sale.id, wanted, key, () => setNotice(SILENCE));
+      undecided.current = null;
       sessionStorage.setItem(HOLD, made.holdId);
       setStep(heldStep(made));
       setChosen(NONE);
+      setNotice(null);
     } catch (e) {
+      if (!isUndecided(e)) undecided.current = null;
       setStep(CHOOSING);
       const taken = e instanceof ApiError ? e.details.taken : undefined;
       if (Array.isArray(taken)) {
@@ -241,7 +254,8 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
       if (early) show(early);
     }, 500);
     try {
-      show(await checkout(current.hold.holdId, card));
+      show(await checkout(current.hold.holdId, card, () => setNotice(SILENCE)));
+      setNotice(null);
     } catch (e) {
       if (shown) return;
       const code = e instanceof ApiError ? e.code : null;

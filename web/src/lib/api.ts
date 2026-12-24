@@ -143,16 +143,22 @@ async function get<T>(path: string, options?: Options): Promise<T> {
   return (await send("GET", path, options)).json();
 }
 
-/** A lost answer is asked for again with the same key, so it can never buy twice. */
-async function write<T>(path: string, options: Options): Promise<T> {
+const TRIES = 7;
+
+/** Whether nobody can say what became of the request. */
+export const isUndecided = (e: unknown) =>
+  e instanceof ApiError && ["NO_ANSWER", "NOT_READY", "UNAVAILABLE"].includes(e.code);
+
+/** What is undecided is asked again with the same key, so it can never buy twice. */
+async function write<T>(path: string, options: Options, onSilence?: () => void): Promise<T> {
   const key = options.key ?? crypto.randomUUID();
   for (let attempt = 1; ; attempt++) {
     try {
       return await (await send("POST", path, { ...options, key })).json();
     } catch (e) {
-      const unanswered = e instanceof ApiError && (e.status === 0 || e.status === 502);
-      if (!unanswered || attempt === 4) throw e;
-      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+      if (!isUndecided(e) || attempt === TRIES) throw e;
+      onSilence?.();
+      await new Promise((resolve) => setTimeout(resolve, Math.min(250 * 2 ** attempt, 4000)));
     }
   }
 }
@@ -187,11 +193,15 @@ export const layout = (sale: number) => get<Section[]>(`/events/${sale}/layout`)
 export const auditStatus = (signal?: AbortSignal) => get<AuditStatus>("/audit/status", { signal });
 export const botReport = (signal?: AbortSignal) => get<BotReport>("/attacks", { signal });
 
-export const holdSeats = (sale: number, seats: number[]) =>
-  asVisitor((token) => write<Hold>(`/events/${sale}/holds`, { token, body: { seats } }));
+export const holdSeats = (sale: number, seats: number[], key: string, onSilence: () => void) =>
+  asVisitor((token) =>
+    write<Hold>(`/events/${sale}/holds`, { token, key, body: { seats } }, onSilence),
+  );
 
-export const checkout = (hold: string, card: string) =>
-  asVisitor((token) => write<Purchase>(`/holds/${hold}/checkout`, { token, body: { card } }));
+export const checkout = (hold: string, card: string, onSilence: () => void) =>
+  asVisitor((token) =>
+    write<Purchase>(`/holds/${hold}/checkout`, { token, body: { card } }, onSilence),
+  );
 
 export const purchase = (id: string, signal?: AbortSignal) =>
   asVisitor((token) => get<Purchase>(`/purchases/${id}`, { token, signal }));
