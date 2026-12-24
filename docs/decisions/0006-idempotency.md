@@ -24,4 +24,4 @@ Requests that change state carry an `Idempotency-Key` header. Inside the transac
 
 - A replay returns the current state of the resource. A hold that has expired since the first call is reported as expired.
 - Keys are scoped to a buyer, so two buyers may use the same key.
-- Rows accumulate until the daily purge planned for stage 5 removes them.
+- Rows stay until the purge of old data removes their buyer ([decision 0009](0009-event-lifetime.md)).

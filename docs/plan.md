@@ -1,6 +1,6 @@
 # Plan
 
-Each stage ends with green gates (build, tests, formatter, live check) and a fast-forward merge to `main`. `main` is always a state that can be shown. Stages 0 to 3 are done.
+Each stage ends with green gates (build, tests, formatter, live check) and a fast-forward merge to `main`. `main` is always a state that can be shown. Stages 0 to 3 are done. Stages 4 to 7 are not built, apart from the GitHub Actions of stage 5 and the README of stage 6.
 
 | Stage | Delivers | Exit check |
 | --- | --- | --- |

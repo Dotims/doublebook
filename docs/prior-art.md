@@ -15,7 +15,7 @@ Checked on 2026-12-23 by opening each page. The search was in English and took a
 
 ## Related method
 
-- [Hermitage](https://github.com/ept/hermitage) and PostgreSQL's [isolationtester](https://github.com/postgres/postgres/blob/master/src/test/isolation/README) run scripted interleavings of transactions against real databases. The article in stage 6 uses the same method and replays the recorded traces in the browser.
+- [Hermitage](https://github.com/ept/hermitage) and PostgreSQL's [isolationtester](https://github.com/postgres/postgres/blob/master/src/test/isolation/README) run scripted interleavings of transactions against real databases. The article planned for stage 6, which is not written, would use the same method and replay recorded traces in the browser.
 - Interactive explainers of isolation levels exist, for example from [Solita](https://dev.solita.fi/2026/02/13/postgresql-isolation-levels.html) and [PlanetScale](https://planetscale.com/blog/database-transactions). They are built on simulators.
 - [Jepsen](https://jepsen.io/analyses) lists analyses of databases, queues and coordination services. None of them is a ticketing or booking application.
 

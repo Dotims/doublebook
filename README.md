@@ -149,13 +149,23 @@ make e2e      # the page in a browser, as a computer and as a phone ("make up" f
 
 ## What it does not do
 
-- There is no public instance yet. Everything runs on one machine, and nobody has measured yet how many buyers it can take.
+- There is no public instance. Everything runs on one machine, and nobody has measured yet how many buyers it can take.
 - The payment provider is a simulator that was written together with the sale. It misbehaves in the ways somebody thought of, and nobody is charged.
 - While the provider is down nobody can buy.
 - One person can open many sessions and hold many seats until the holds run out. The limit per address slows this down without preventing it.
 - The auditor would not notice a seat that changed without an event as long as no rule is broken.
 
-[All known limitations](docs/limitations.md). Stages 0 to 3 of [the plan](docs/plan.md) are done. The waiting room, the load test and the deployment are still missing.
+[All known limitations](docs/limitations.md).
+
+## Not built yet
+
+Stages 0 to 3 of [the plan](docs/plan.md) are done. These parts of it do not exist:
+
+- a waiting room for the start of a sale
+- a load test
+- Kubernetes and Terraform files
+- monitoring with OpenTelemetry, Prometheus and Grafana
+- an evidence page, an article and a video
 
 ## License
 

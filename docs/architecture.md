@@ -7,10 +7,10 @@
 | `core` | The PostgreSQL schema: seats, holds, purchases, tickets, events. | Strong consistency. It is the only writer of sale state. |
 | `auditor` | Its own `audit` schema with findings and frozen evidence. | It judges the core, so it shares no code with it and reads its tables through a read-only database role. Its failure must never stop a sale. |
 | `payment-sim` | The provider's ledger, an append-only file. | A payment provider is another company. This one misbehaves on request, and its ledger is what the auditor believes about money. |
-| `edge` | Nothing durable. The waiting room of stage 4 will keep its state in Redis. | The only public entry point: the page, limits, kill switch, wire log, live seat map, later the waiting room. It holds many open connections, where the core is transaction heavy. |
+| `edge` | Nothing durable. | The only public entry point: the page, limits, kill switch, wire log, live seat map. It holds many open connections, where the core is transaction heavy. |
 | `attacker` | Nothing. | A client. It runs the attack scenarios once from the command line, or as a service: the bot, the races that visitors ask for, and a few simulated buyers. |
 
-The waiting room and the live map share one deployable because they have the same profile: many open connections, no database, answers that may be slightly stale. If measurements show that one starves the other, the roles can be split by configuration.
+The plan puts a waiting room into the edge too, next to the live map, because both have the same profile: many open connections, no database, answers that may be slightly stale. The waiting room is not built.
 
 The front end in `web/` is built into static files that the edge serves. It is not a deployable of its own.
 

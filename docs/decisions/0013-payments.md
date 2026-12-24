@@ -51,4 +51,4 @@ The provider misbehaves on request. The card decides how:
 - An order can reach the provider after the driver has given up. Its notice wakes the driver again, and the money goes back. If the notice is lost too, nobody returns the money by itself. The auditor reports such a payment after 60 seconds.
 - The auditor adds up the money of a whole event only while none of its purchases is open. The checks for single purchases do not have to wait for that.
 - A buyer can get around the pause of I6 (c) by giving a hold back shortly before it ends, or with a card that is declined. Sessions are free, so any limit per buyer is weak.
-- The ledger of the simulator grows without end. It has to be cut before the simulator runs for weeks, which belongs to the daily cleanup of the public instance.
+- The ledger of the simulator grows without end. Nothing cuts it, and it would have to be cut before the simulator runs for weeks.

@@ -129,6 +129,8 @@ Notifications that are forged, duplicated, delayed or out of order never change 
 
 ### I10. Queue fairness
 
+Not built. This is the rule that a waiting room would have to keep, and none of the attacks named here exists.
+
 (a) A buyer gets one position per event, assigned in join order. Joining again returns the same position.
 (b) Admission follows position: if buyer A has a smaller position than buyer B, A is admitted no later than B.
 (c) While a sale is gated, no hold is created without a valid admission for that buyer and event.
@@ -218,7 +220,7 @@ Updated with every stage. Last update: 2026-12-24, fault tests of stage 3.
 | I11 | yes | wire log | `connection-abort`, and the fault tests, which kill the core and the database in the middle of requests. They run without the edge and its log |
 | I12 | yes, against the event table | version gaps and reuse, events held back by an open transaction, attempts missing from the wire log. A seat that changed without an event would go unnoticed | not yet |
 
-I10 belongs to a later stage and nothing here claims it.
+I10 needs the waiting room, which is not built, so nothing here claims it.
 
 ## Out of scope
 
