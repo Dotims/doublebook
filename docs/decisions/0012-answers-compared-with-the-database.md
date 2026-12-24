@@ -45,10 +45,10 @@ A false accusation would hurt this project more than a late one, because the cou
 ## Consequences
 
 - Nobody checks whether a refusal was right. A core that refuses everybody passes every check. It also sells nothing.
-- An effect that no recorded request explains goes unnoticed if its answer never arrived. To find it, the auditor would have to store unanswered attempts as well. This is on the list in the README.
+- An effect that no recorded request explains goes unnoticed if its answer never arrived. To find it, the auditor would have to store unanswered attempts as well. This is on the list of [limitations](../limitations.md).
 - The core has to be unreachable except through the edge. A session created at the core directly would be reported as never issued, which is what it is.
 - An edge takes no attempts until the broker has confirmed the first line of its log. After that an outage of the broker stops nothing. The auditor is blind for as long as it lasts, and lines that got lost show up as missing.
 
 ## Tested by
 
-`WireJudgeTest` runs the real core on a real PostgreSQL and a real Kafka and breaks 10 things behind its back, at least one for every check, each caught by exactly the checks that should catch it. The same class covers a restart, a failed write, a second auditor, a stopped broker, and a log that was cut, replaced or deleted. `EdgeLogTest` covers the counting and `WireParserTest` the reading. `docs/spec/wire-log.jsonl` has an example of every line. The tests of the edge and of the auditor read that file, because the 2 share no code.
+`WireJudgeTest` runs the real core on a real PostgreSQL and a real Kafka and breaks 11 things behind its back, at least one for every check, each caught by exactly the checks that should catch it. The same class covers a restart, a failed write, a second auditor, a stopped broker, and a log that was cut, replaced or deleted. `EdgeLogTest` covers the counting and `WireParserTest` the reading. `docs/spec/wire-log.jsonl` has an example of every line. The tests of the edge and of the auditor read that file, because the 2 share no code.

@@ -1,6 +1,6 @@
 # Plan
 
-Each stage ends with green gates (build, tests, formatter, live check) and a fast-forward merge to `main`. `main` is always a state that can be shown.
+Each stage ends with green gates (build, tests, formatter, live check) and a fast-forward merge to `main`. `main` is always a state that can be shown. Stages 0 to 3 are done.
 
 | Stage | Delivers | Exit check |
 | --- | --- | --- |
