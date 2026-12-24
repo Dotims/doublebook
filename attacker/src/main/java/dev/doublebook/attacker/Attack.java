@@ -26,6 +26,7 @@ record Attack(String name, Callable<Result> scenario) {
         new Attack("steal-hold", seats::stealHold),
         new Attack("expired-hold-race", () -> seats.expiredHold(few)),
         new Attack("rehold-loop", seats::reholdLoop),
+        new Attack("random-crowd", () -> seats.randomCrowd(Math.clamp(buyers / 5, 4, 20))),
         new Attack("release-while-paying", () -> payments.releaseWhilePaying(few)),
         new Attack("forged-webhook", () -> payments.forgedWebhook(few)),
         new Attack("duplicate-webhook", () -> payments.duplicateWebhook(few)),

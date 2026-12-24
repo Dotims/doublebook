@@ -17,6 +17,7 @@ const TRIES: Record<string, string> = {
   "steal-hold": "A stranger's token and 6 altered ones try to use somebody's hold",
   "expired-hold-race": "A buyer pays in the last moment of a hold while others ask for the seat",
   "rehold-loop": "A buyer tries to keep a seat by holding it again and again",
+  "random-crowd": "10 buyers hold, buy and give back the same 8 seats at random",
   "release-while-paying": "Buyers pay for a seat and give it back in the same moment",
   "forged-webhook": "50 made-up messages say that a payment has gone through",
   "duplicate-webhook": "The payment provider reports every payment 5 times at once",

@@ -1,6 +1,7 @@
 package dev.doublebook.attacker;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -312,6 +313,44 @@ final class SeatScenarios extends Scenarios {
             .formatted(pause, otherGotIn),
         pause < SHORT_HOLD_SECONDS / 2.0,
         otherGotIn,
+        start);
+  }
+
+  /** I1, I2, I6: buyers act at random, and all that they are told has to make sense together. */
+  Result randomCrowd(int buyers) throws Exception {
+    Start start = start();
+    RandomBuyers.Rules rules =
+        new RandomBuyers.Rules(
+            8,
+            Duration.ofSeconds(SHORT_HOLD_SECONDS),
+            Duration.ofSeconds(SHORT_HOLD_SECONDS * 3 / 2),
+            Duration.ofSeconds(30),
+            Duration.ZERO);
+    long event = api.arena(rules.seats(), SHORT_HOLD_SECONDS);
+    if (api.failures() > start.failures()) {
+      return result("random-crowd", "there was no event to attack", false, false, start);
+    }
+    Instant end = Instant.now().plusSeconds(5);
+    RandomBuyers.Outcome told =
+        new RandomBuyers(api, event, rules)
+            .run(buyers, () -> Instant.now().isBefore(end), ThreadLocalRandom.current().nextLong());
+    boolean broken = !told.contradictions().isEmpty();
+    String fits = broken ? "do not fit together" : "fit together";
+    return result(
+        "random-crowd",
+        "%d holds and %d paid purchases, %d answers about %d seats %s%s"
+            .formatted(
+                told.holds(),
+                told.paid(),
+                told.answers(),
+                rules.seats(),
+                fits,
+                Stream.concat(told.contradictions().stream(), told.surprises().stream())
+                    .findFirst()
+                    .map(first -> ". " + first)
+                    .orElse("")),
+        broken,
+        told.holds() > 0 && told.surprises().isEmpty(),
         start);
   }
 

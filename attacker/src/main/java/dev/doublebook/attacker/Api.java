@@ -118,8 +118,12 @@ final class Api {
   }
 
   Session session() {
-    JsonNode body = send("POST", "/api/v1/sessions", Map.of(), "").body();
+    JsonNode body = newSession().body();
     return new Session(body.path("buyerId").asString(), body.path("token").asString());
+  }
+
+  Reply newSession() {
+    return send("POST", "/api/v1/sessions", Map.of(), "");
   }
 
   long arena(int seats, int holdTtlSeconds) {

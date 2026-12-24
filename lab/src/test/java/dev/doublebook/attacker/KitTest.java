@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.ConfigurableApplicationContext;
 
 /** The attack kit against a real core and the broken one. It must tell them apart as well. */
@@ -30,12 +32,19 @@ class KitTest {
             result -> assertThat(result.outcome()).as(result.toString()).isEqualTo(Outcome.HELD));
   }
 
-  @Test
-  void brokenSaleLosesTheRaceForASeat() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = {"race-one-seat", "random-crowd"})
+  void brokenSaleIsFoundOut(String name) throws Exception {
     try (ConfigurableApplicationContext core = new RealDatabase().openSale(true)) {
-      Attack race = Attack.kit(client(core), 40).getFirst();
+      Attack attack =
+          Attack.kit(client(core), 100).stream()
+              .filter(each -> each.name().equals(name))
+              .findFirst()
+              .orElseThrow();
 
-      assertThat(race.run().outcome()).isEqualTo(Outcome.BROKEN);
+      Result result = attack.run();
+
+      assertThat(result.outcome()).as(result.toString()).isEqualTo(Outcome.BROKEN);
     }
   }
 
