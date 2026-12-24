@@ -6,7 +6,7 @@ SECRETS = POSTGRES_PASSWORD CORE_DB_PASSWORD AUDITOR_DB_PASSWORD DOUBLEBOOK_TOKE
 
 WEB_SOURCES = $(shell find web/src web/public -type f) web/index.html web/vite.config.ts
 
-.PHONY: build test judge faults fmt secrets up down attack bench e2e ci
+.PHONY: build test judge faults fmt secrets up down logs attack bench e2e ci ci-page ci-services
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci --no-audit --no-fund
@@ -42,8 +42,11 @@ up: build secrets ## Start everything; the page is at http://localhost:18080
 down: secrets ## Stop the stack and delete its data
 	$(COMPOSE) down -v
 
+logs: secrets ## What every service has written so far
+	$(COMPOSE) logs --no-color
+
 e2e: web/node_modules ## Test the page in a browser, on a computer and a phone ("make up" first)
-	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install chromium && npm run e2e
+	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chromium && npm run e2e
 
 attack: secrets ## Run every attack scenario against the local stack
 	$(COMPOSE) run --rm --no-deps attacker all --target http://edge:18080
@@ -52,6 +55,10 @@ bench: ## Compare ways to claim a seat (BENCH_ARGS="--reps 1 --seconds 0.3" for 
 	$(GRADLE) :bench:installDist
 	bench/build/install/bench/bin/bench $(BENCH_ARGS)
 
-ci: web/node_modules ## What the pipeline runs
+ci: ci-page ci-services judge ## What the pipeline runs before it starts the stack
+
+ci-page: web/node_modules
 	cd web && npm run check && npm test && npm run build
-	$(GRADLE) spotlessCheck test
+
+ci-services:
+	$(GRADLE) spotlessCheck test -x :lab:test

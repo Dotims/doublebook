@@ -5,9 +5,11 @@
 | `make test` | All Java tests except the fault tests. They start PostgreSQL and Kafka in containers. |
 | `make judge` | The tests of the `lab` module: the auditor and the attack kit against the real core and against one that is broken on purpose. |
 | `make faults` | `FaultTest`, about 6 minutes. `make test` leaves it out. |
-| `make ci` | What the pipeline is going to run: the formatter, the Java tests, and the linter, the type check, the unit tests and the build of the page. |
+| `make ci` | What the pipeline runs before it starts the stack: the formatter, all Java tests except the fault tests, and the linter, the type check, the unit tests and the build of the page. |
 | `make e2e` | `web/e2e` in a real browser. The stack has to be up (`make up`). |
 | `make attack` | The attack kit against the running stack. |
+
+Every push to `main` and every pull request goes through [4 jobs](../.github/workflows/ci.yml) on GitHub: the page, the services, the auditor against a sale that is broken on purpose, and the whole stack, first under `make attack` and then in a browser. The last job fails if a rule was broken. It also fails if the auditor could not give a verdict. The [fault tests](../.github/workflows/faults.yml) run once a week.
 
 [Decision 0015](decisions/0015-random-orders-histories-and-faults.md) says what the random orders, the histories and the faults do not reach.
 
