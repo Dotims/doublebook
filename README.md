@@ -2,6 +2,7 @@
 
 A concert ticket sale in Java that anyone may try to break: get a seat that is already taken, or sell the same seat twice.
 
+[![CI](https://github.com/Dotims/doublebook/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Dotims/doublebook/actions/workflows/ci.yml)
 [![Java 25](https://img.shields.io/badge/Java-25-5b6478)](docs/decisions/0001-stack-and-versions.md)
 [![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-5b6478)](docs/decisions/0001-stack-and-versions.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-5b6478)](LICENSE)
