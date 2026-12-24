@@ -64,6 +64,7 @@ test("the counters grow with the replay and end with the result", async ({ page 
   expect(new Set(answered).size).toBeGreaterThan(10);
 
   await page.getByText("All 200 requests as a table").click();
+  await expect(page.locator(".requests tbody tr")).toHaveCount(200);
   for (const outcome of ["got the seat", "stood in line and lost", "found it taken"]) {
     const rows = await page.getByRole("cell", { name: outcome }).count();
     await expect(page.locator(".group", { hasText: outcome }).locator(".big")).toHaveText(
