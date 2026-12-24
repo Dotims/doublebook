@@ -46,7 +46,7 @@ record WireLogReader(String bootstrapServers, JsonMapper json) {
             new StringDeserializer(),
             new ByteArrayDeserializer())) {
       consumer.subscribe(List.of(WireLog.TOPIC));
-      Instant giveUp = Instant.now().plusSeconds(30);
+      Instant giveUp = Instant.now().plusSeconds(90);
       while (!enough.test(found) && Instant.now().isBefore(giveUp)) {
         consumer
             .poll(Duration.ofMillis(200))

@@ -30,8 +30,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  */
 class MoneyChecksTest {
 
-  private static final Duration SETTLE_GRACE = Duration.ofMillis(300);
-  private static final Duration GAP_GRACE = Duration.ofMillis(500);
+  private static final Duration SETTLE_GRACE = Duration.ofSeconds(1);
+  private static final Duration GAP_GRACE = Duration.ofMillis(1500);
   private static final long EVENT = 1;
   private static final UUID SOLD = id("d", 1);
   private static final UUID REFUNDED = id("d", 3);

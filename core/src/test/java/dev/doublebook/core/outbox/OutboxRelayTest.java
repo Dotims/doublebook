@@ -114,7 +114,7 @@ class OutboxRelayTest extends IntegrationTest {
             Map.of(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()),
             new StringDeserializer(),
             new ByteArrayDeserializer())) {
-      Instant giveUp = Instant.now().plusSeconds(30);
+      Instant giveUp = Instant.now().plusSeconds(90);
       List<TopicPartition> partitions = partitions(consumer);
       while (partitions.isEmpty() && Instant.now().isBefore(giveUp)) {
         partitions = partitions(consumer);

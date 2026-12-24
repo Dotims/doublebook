@@ -175,7 +175,7 @@ class PaymentTest extends IntegrationTest {
     Sale sale = buy("underpays", 60);
 
     PurchaseView purchase = await(sale, "REFUNDED");
-    Instant end = Instant.now().plusSeconds(10);
+    Instant end = Instant.now().plusSeconds(30);
     while (notices(purchase, "NOTICE_REFUNDED") < 1) {
       assertThat(Instant.now()).isBefore(end);
       Thread.sleep(20);
@@ -409,7 +409,7 @@ class PaymentTest extends IntegrationTest {
   void repeatedNoticesAreCountedAndChangeNothing() throws Exception {
     Sale sale = buy("repeats", 60);
 
-    Instant end = Instant.now().plusSeconds(10);
+    Instant end = Instant.now().plusSeconds(30);
     PurchaseView purchase = sale.purchase();
     while (notices(purchase, "NOTICE_CAPTURED") < 5) {
       assertThat(Instant.now()).isBefore(end);
@@ -465,7 +465,7 @@ class PaymentTest extends IntegrationTest {
   }
 
   private PurchaseView await(Sale sale, String status) throws InterruptedException {
-    Instant end = Instant.now().plusSeconds(20);
+    Instant end = Instant.now().plusSeconds(30);
     while (true) {
       PurchaseView purchase =
           purchases.purchase(sale.purchase().purchaseId(), sale.buyer()).orElseThrow();

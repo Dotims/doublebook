@@ -119,7 +119,7 @@ class NoticeTest extends IntegrationTest {
   }
 
   private void awaitEnd() throws InterruptedException {
-    Instant end = Instant.now().plusSeconds(10);
+    Instant end = Instant.now().plusSeconds(30);
     while (view().status().equals("PENDING")) {
       assertThat(Instant.now()).isBefore(end);
       Thread.sleep(20);

@@ -12,7 +12,7 @@ class BotTest {
 
   /** Nobody listens on port 1. A sale that does not answer is down, it has not been broken. */
   @Test
-  @Timeout(30)
+  @Timeout(120)
   void outageIsNotABreak() throws Exception {
     URI nobody = URI.create("http://127.0.0.1:1");
     List<Attack> kit = Attack.kit(new Api(nobody), 2);

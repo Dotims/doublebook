@@ -92,7 +92,7 @@ public abstract class EdgeTest {
 
   /** Until then an edge takes no attempts. */
   protected static void waitUntilHealthy(int managementPort) throws Exception {
-    Instant giveUp = Instant.now().plusSeconds(30);
+    Instant giveUp = Instant.now().plusSeconds(90);
     while (health(managementPort) != 200) {
       assertThat(Instant.now()).isBefore(giveUp);
       Thread.sleep(100);

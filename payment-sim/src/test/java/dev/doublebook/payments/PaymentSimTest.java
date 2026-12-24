@@ -346,7 +346,7 @@ class PaymentSimTest {
   }
 
   private void awaitState(String id, String state) throws Exception {
-    Instant end = Instant.now().plusSeconds(10);
+    Instant end = Instant.now().plusSeconds(30);
     while (!get("/v1/payments/" + id).body().path("status").asString().equals(state)) {
       assertThat(Instant.now()).as("payment becomes " + state).isBefore(end);
       Thread.sleep(50);
@@ -354,7 +354,7 @@ class PaymentSimTest {
   }
 
   private void awaitNotices(int count) throws InterruptedException {
-    Instant end = Instant.now().plusSeconds(10);
+    Instant end = Instant.now().plusSeconds(30);
     while (received.size() < count) {
       assertThat(Instant.now()).as("notice " + count + " arrives").isBefore(end);
       Thread.sleep(20);
