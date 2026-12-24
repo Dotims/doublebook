@@ -1,19 +1,19 @@
-# Attack kit run, 2026-12-23
+# Attack kit run, 2026-12-24
 
-One run of the 15 attacks against the local stack. It shows that the real core held and that the auditor agreed. It says nothing about speed: the machine was busy and the stack ran in small containers.
+One run of the 16 attacks against the local stack. It shows that the real core held and that the auditor agreed. It says nothing about speed: the machine was busy and the stack ran in small containers.
 
 ## Setup
 
 | | |
 | --- | --- |
-| Date | 2026-12-23, 23:51 local time |
+| Date | 2026-12-24, 02:37 local time |
 | Machine | laptop, Intel Core i7-8850H (6 cores, 12 threads), 31 GB RAM, Linux 7.3.8 |
-| Load average at the start | 53.4 (other work was running) |
+| Load average at the start | 22.4 (other work was running) |
 | Stack | PostgreSQL 19.0 (512 MB, 1.5 CPU), Kafka 4.4.0 (512 MB, 1 CPU), core (512 MB, 2 CPU), auditor (384 MB, 1 CPU), payment simulator (192 MB, 0.5 CPU), edge (512 MB, 1.5 CPU), attack service (256 MB, 1 CPU) |
 | Runtime | Java 25 (Eclipse Temurin), Spring Boot 4.2.1 |
 | Attack kit | in a container of its own (256 MB, 1 CPU), through the edge |
-| Database | 1 minute old. The bot and a few simulated buyers were using it |
-| Code | the tree of the commit that last changed this file, apart from a few words on the page |
+| Database | Created a minute earlier. The bot and a few simulated buyers were using it |
+| Code | the tree of the commit that last changed this file |
 
 ## Commands
 
@@ -22,7 +22,7 @@ make up
 make attack
 ```
 
-For this run the freshly built programs were mounted into images from earlier that evening. `make up` builds them into new ones.
+For this run the freshly built programs were mounted into images built the evening before. `make up` builds them into new ones.
 
 ## Output
 
@@ -33,16 +33,17 @@ sweep                  held     200 buyers, 40 seats: 40 purchases, 40 tickets o
 replay                 held     50 copies: 1 distinct holds, 1 distinct purchases, tickets: 1, reused key: 422
 connection-abort       held     10 buyers hung up twice and asked again, tickets each: 1
 steal-hold             held     foreign token answered [404, 404], altered tokens [401, 401, 401, 401, 401, 401], owner bought: true, thief tickets: 0
-expired-hold-race      held     1 buyers got the seat, the first owner among them: false, the others: {409 HOLD_LOST=1, 409 SEATS_TAKEN=9}
-rehold-loop            held     the same buyer had to wait for 1.08 s, another one got in before: true
-release-while-paying   held     10 buyers: 6 paid, 4 gave the seat back, 0 did both
+expired-hold-race      held     1 buyers got the seat, the first owner among them: true, the others: {409 SEATS_TAKEN=10}
+rehold-loop            held     the same buyer had to wait for 1.03 s, another one got in before: true
+random-crowd           held     23 holds and 5 paid purchases, 3327 answers about 8 seats fit together
+release-while-paying   held     10 buyers: 3 paid, 7 gave the seat back, 0 did both
 forged-webhook         held     0 of 100 notices accepted, the declined purchase is FAILED, the open one is PENDING, tickets: 0
 duplicate-webhook      held     10 purchases with the card "repeats": {PAID=10}, tickets each: 1
 out-of-order-webhooks  held     10 purchases with the card "reorders": {PAID=10}, tickets each: 1
 late-webhook           held     the seat went to the next buyer (PAID, tickets: 1), the late payment is REFUNDED, tickets: 0
 underpay               held     10 purchases with the card "underpays": {REFUNDED=10}, tickets each: 0
 provider-timeout       held     30 purchases with the card "hangs", "errors", "silent": {PAID=30}, tickets each: 1
-auditor: 0 new violations after 1744 attempts (requests read: 1906, seat events checked: 743, last check 0.1 s ago)
+auditor: 0 new violations after 2633 attempts (requests read: 3190, seat events checked: 699, last check 0.1 s ago)
 ```
 
 The kit exited with status 0. It goes through the edge like every visitor and carries a key that lets it pass the limit of requests. The bot kept attacking at the same time.
@@ -66,18 +67,19 @@ The kit exited with status 0. It goes through the edge like every visitor and ca
 | `late-webhook` | I2, I5, I9 | The money comes after the hold has ended and the seat has gone to the next buyer. |
 | `underpay` | I4, I5 | The provider takes half of the price. |
 | `provider-timeout` | I5 | The provider takes the money and then does not answer, answers with an error, or tells nobody. |
+| `random-crowd` | I1, I2, I6 | 20 buyers hold, buy, give back and look at 8 seats at random for 5 seconds. Everything they were told about a seat has to be what a sale that serves one request at a time could have answered. This attack is judged from the answers alone, before the auditor is asked. |
 
 ## Reading the output
 
 Every line ends with what the API let through. In `expired-hold-race` it does not matter who gets the seat, as long as it is 1 buyer. In `release-while-paying` it does not matter how many of the 10 end up with a ticket. What may not happen is that somebody has given the seat back and has the ticket as well.
 
-The kit sent 1744 requests to hold, buy or give back a seat. In that time the auditor read 1906 such requests from the record of the edge, because the bot and the simulated buyers went on as well. It checked 743 seat events, compared every promised hold and ticket with the database and every purchase with the ledger of the payment provider, and recorded no violation.
+The kit sent 2633 requests to hold, buy or give back a seat. In that time the auditor read 3190 such requests from the record of the edge, because the bot and the simulated buyers went on as well. It checked 699 seat events, compared every promised hold and ticket with the database and every purchase with the ledger of the payment provider, and recorded no violation.
 
 Some numbers change from run to run, because buyers pick random seats in `sweep` and because the races are real.
 
 ## Filling the arena
 
-Earlier that day, at 15:29 and before the edge existed, the stack got 130 requests for more events of 400 seats each. The core created 124 of them and answered the other 6 with `429 ARENA_FULL`, at 49,652 of 50,000 seats. After all 128 events had been closed by hand, the next run of the cleanup job deleted them with everything that belonged to them. The auditor went from 43 seats in memory to 0 and recorded no violation, and the arena accepted new events again.
+On 2026-12-23, at 15:29 and before the edge existed, the stack got 130 requests for more events of 400 seats each. The core created 124 of them and answered the other 6 with `429 ARENA_FULL`, at 49,652 of 50,000 seats. After all 128 events had been closed by hand, the next run of the cleanup job deleted them with everything that belonged to them. The auditor went from 43 seats in memory to 0 and recorded no violation, and the arena accepted new events again.
 
 ## The other half of the proof
 

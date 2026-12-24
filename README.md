@@ -33,7 +33,7 @@ At the checkout you choose what goes wrong at the payment provider. It can take 
   <img src="docs/images/payment-light.webp" alt="A purchase whose provider took the money and let the first request hang. The panel shows 2 tickets and the steps: the sale asks for 340 euros, the provider's notice says it took them, the answer to request 2 says the same, the sale writes the tickets, and request 1 got no answer.">
 </picture>
 
-`make attack` printed this on 2026-12-23 ([report](docs/reports/2026-12-23-attack-kit.md)):
+`make attack` printed this on 2026-12-24 ([report](docs/reports/2026-12-24-attack-kit.md)):
 
 ```
 race-one-seat          held     1 holds granted of 200, 1 purchases of 3, losers: {409 SEATS_TAKEN=199}
@@ -42,16 +42,17 @@ sweep                  held     200 buyers, 40 seats: 40 purchases, 40 tickets o
 replay                 held     50 copies: 1 distinct holds, 1 distinct purchases, tickets: 1, reused key: 422
 connection-abort       held     10 buyers hung up twice and asked again, tickets each: 1
 steal-hold             held     foreign token answered [404, 404], altered tokens [401, 401, 401, 401, 401, 401], owner bought: true, thief tickets: 0
-expired-hold-race      held     1 buyers got the seat, the first owner among them: false, the others: {409 HOLD_LOST=1, 409 SEATS_TAKEN=9}
-rehold-loop            held     the same buyer had to wait for 1.08 s, another one got in before: true
-release-while-paying   held     10 buyers: 6 paid, 4 gave the seat back, 0 did both
+expired-hold-race      held     1 buyers got the seat, the first owner among them: true, the others: {409 SEATS_TAKEN=10}
+rehold-loop            held     the same buyer had to wait for 1.03 s, another one got in before: true
+random-crowd           held     23 holds and 5 paid purchases, 3327 answers about 8 seats fit together
+release-while-paying   held     10 buyers: 3 paid, 7 gave the seat back, 0 did both
 forged-webhook         held     0 of 100 notices accepted, the declined purchase is FAILED, the open one is PENDING, tickets: 0
 duplicate-webhook      held     10 purchases with the card "repeats": {PAID=10}, tickets each: 1
 out-of-order-webhooks  held     10 purchases with the card "reorders": {PAID=10}, tickets each: 1
 late-webhook           held     the seat went to the next buyer (PAID, tickets: 1), the late payment is REFUNDED, tickets: 0
 underpay               held     10 purchases with the card "underpays": {REFUNDED=10}, tickets each: 0
 provider-timeout       held     30 purchases with the card "hangs", "errors", "silent": {PAID=30}, tickets each: 1
-auditor: 0 new violations after 1744 attempts (requests read: 1906, seat events checked: 743, last check 0.1 s ago)
+auditor: 0 new violations after 2633 attempts (requests read: 3190, seat events checked: 699, last check 0.1 s ago)
 ```
 
 Each line is one scenario and what the API let through. The last line is the auditor's verdict. The kit waits until the auditor has completed 2 more checks, so at least 1 of them started after the last attack request, and until it has read every event and every request of the attack. If that takes longer than 30 seconds, or if the auditor is blind, was restarted or misses a request, the kit prints `no verdict` with the reason. Money without a ticket is the exception. A sale has 60 seconds to put that right, so the auditor may report it after the kit has finished. `make down` stops the stack and deletes its data.
