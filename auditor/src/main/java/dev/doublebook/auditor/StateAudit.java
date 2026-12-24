@@ -54,15 +54,26 @@ final class StateAudit {
               "state/live-hold-lost-seat",
               "I2",
               "Live hold does not own a seat it was given",
+              // If the clock was set back, a hold can look live again after a legal takeover.
               """
-              SELECT h.event_id, n AS seat_no,
-                     jsonb_build_object('hold', h.id, 'seatHold', s.hold_id,
-                                        'seatStatus', s.status)::text AS details
-                FROM hold h
-               CROSS JOIN LATERAL unnest(h.seat_nos) AS n
-                JOIN seat s ON s.event_id = h.event_id AND s.seat_no = n
-               WHERE h.status = 'ACTIVE' AND h.expires_at > db_now()
-                 AND s.hold_id IS DISTINCT FROM h.id
+              WITH lost AS MATERIALIZED (
+                SELECT h.event_id, n AS seat_no, h.id, h.expires_at, s.hold_id, s.status
+                  FROM hold h
+                 CROSS JOIN LATERAL unnest(h.seat_nos) AS n
+                  JOIN seat s ON s.event_id = h.event_id AND s.seat_no = n
+                 WHERE h.status = 'ACTIVE' AND h.expires_at > db_now()
+                   AND s.hold_id IS DISTINCT FROM h.id
+              )
+              SELECT event_id, seat_no,
+                     jsonb_build_object('hold', id, 'seatHold', hold_id,
+                                        'seatStatus', status)::text AS details
+                FROM lost
+               WHERE NOT EXISTS (
+                       SELECT 1
+                         FROM domain_event d
+                        WHERE d.event_id = lost.event_id AND d.seat_no = lost.seat_no
+                          AND d.type = 'SEAT_HELD' AND d.hold_id <> lost.id
+                          AND d.occurred_at >= lost.expires_at)
               """),
           new Check(
               "state/held-by-ended-hold",

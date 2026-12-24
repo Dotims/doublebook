@@ -169,6 +169,7 @@ No run so far has sold a seat twice in the real core. Every flaw found in merged
 | [0009](docs/incidents/0009-request-with-two-readings.md) | Some requests could be read in 2 ways, so a visitor could have made the auditor accuse the core falsely. | tests, before the merge |
 | [0010](docs/incidents/0010-broker-restart-erased-the-record.md) | A restart of the broker erased the record of 555 requests. | a drill on the running stack |
 | [0011](docs/incidents/0011-sold-once-without-looking.md) | The page called a seat "sold once" without looking whether anybody had bought it. | a drill on the running stack |
+| [0013](docs/incidents/0013-clock-set-back-false-alarm.md) | After the clock of the database had been set back, the auditor reported legal takeovers of expired holds as violations. A false alarm that only a test has seen. | fault test |
 
 ## Limitations
 

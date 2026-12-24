@@ -184,6 +184,23 @@ class AuditorChecksTest {
     assertThat(covered).hasSize(auditor.status().stateChecks());
   }
 
+  /** The clock was a minute ahead when the seat changed hands. By now it has been set back. */
+  @Test
+  void clockThatWasSetBackDoesNotBringAnOldHoldToLife() {
+    takeOverSeatOne("61 seconds");
+
+    assertThat(auditor.runOnce()).isEmpty();
+  }
+
+  @Test
+  void seatTakenBeforeTheDeadlineIsAViolationWhateverTheClockDid() {
+    takeOverSeatOne("59 seconds");
+
+    assertThat(auditor.runOnce())
+        .extracting(Finding::checkId)
+        .containsExactlyInAnyOrder("state/live-hold-lost-seat", "history/held-while-held");
+  }
+
   @Test
   void findingSurvivesACheckThatFailsHalfway() {
     sellSeatTwoAgain(3);
@@ -244,6 +261,31 @@ class AuditorChecksTest {
     assertThat(auditor.runOnce()).isEmpty();
     assertThat(auditor.status().seatsTracked()).isZero();
     assertThat(auditor.status().blind()).isFalse();
+  }
+
+  /** Buyer two gets seat 1, which buyer one may keep for 60 seconds. */
+  private void takeOverSeatOne(String later) {
+    core.sql(
+            """
+            WITH taken AS (
+              INSERT INTO hold (id, event_id, buyer_id, seat_nos, status, created_at, expires_at)
+              SELECT 'a0000000-0000-0000-0000-000000000003', 1,
+                     'b0000000-0000-0000-0000-000000000002', '{1}', 'ACTIVE',
+                     created_at + :later::interval, expires_at + :later::interval
+                FROM hold WHERE 1 = ANY (seat_nos)
+              RETURNING *
+            ), moved AS (
+              UPDATE seat SET hold_id = taken.id, held_until = taken.expires_at, version = 2
+                FROM taken WHERE seat_no = 1
+            )
+            INSERT INTO domain_event (type, event_id, seat_no, seat_version, hold_id, buyer_id,
+                                      occurred_at, data)
+            SELECT 'SEAT_HELD', 1, 1, 2, id, buyer_id, created_at,
+                   jsonb_build_object('deadline', expires_at)
+              FROM taken
+            """)
+        .param("later", later)
+        .update();
   }
 
   private void sellSeatTwoAgain(int version) {
