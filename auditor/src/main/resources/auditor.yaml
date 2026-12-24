@@ -10,7 +10,16 @@ spring:
     password: ${AUDITOR_DB_PASSWORD}
     hikari:
       maximum-pool-size: 4
+      connection-timeout: 5000
+      validation-timeout: 1000
+      # A lost connection is silent, so each side has to give up on it by itself.
+      data-source-properties:
+        socketTimeout: 20
+        options: -c idle_in_transaction_session_timeout=5s
   flyway:
+    # Its own user means its own connection: a migration may take longer than the limits above.
+    user: ${spring.datasource.username}
+    password: ${spring.datasource.password}
     schemas: audit
     default-schema: audit
     locations: classpath:db/audit

@@ -21,7 +21,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Stream;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -32,17 +31,20 @@ class JudgeTest {
 
   private static final int BUYERS = 32;
 
+  /** The first race finds 1 open connection to the database, so its buyers may hardly meet. */
+  private static final int RACES = 5;
+
   @TempDir Path drafts;
 
   @Test
   void realCoreSurvivesTheRaceAndTheAuditorFindsNothing() throws Exception {
     RealDatabase database = new RealDatabase();
     try (ConfigurableApplicationContext core = database.startCore(false)) {
-      int tickets = raceForSeatOne(core);
+      List<Integer> tickets = races(core);
 
       List<Finding> findings = database.auditor(drafts, Duration.ofSeconds(10)).runOnce();
 
-      assertThat(tickets).isEqualTo(1);
+      assertThat(tickets).containsOnly(1);
       assertThat(findings).isEmpty();
     }
   }
@@ -51,12 +53,12 @@ class JudgeTest {
   void brokenCoreSellsTheSeatTwiceAndTheAuditorCatchesIt() throws Exception {
     RealDatabase database = new RealDatabase();
     try (ConfigurableApplicationContext core = database.startCore(true)) {
-      int tickets = raceForSeatOne(core);
+      List<Integer> tickets = races(core);
 
       Auditor auditor = database.auditor(drafts, Duration.ofSeconds(10));
       List<Finding> findings = auditor.runOnce();
 
-      assertThat(tickets).isGreaterThan(1);
+      assertThat(tickets).anyMatch(sold -> sold > 1);
       assertThat(findings)
           .extracting(Finding::checkId)
           .contains("state/two-valid-tickets", "state/backstop-missing")
@@ -77,7 +79,7 @@ class JudgeTest {
     RealDatabase database = new RealDatabase();
     try (ConfigurableApplicationContext core = database.startCore(false)) {
       Auditor auditor = database.auditor(drafts, Duration.ofMillis(200));
-      try (Connection open = core.getBean(DataSource.class).getConnection()) {
+      try (Connection open = database.connect()) {
         open.setAutoCommit(false);
         try (Statement statement = open.createStatement()) {
           statement.execute("SELECT pg_current_xact_id()");
@@ -98,6 +100,15 @@ class JudgeTest {
       assertThat(auditor.status().eventsChecked()).isPositive();
       assertThat(auditor.status().blind()).isFalse();
     }
+  }
+
+  /** How many tickets each race sold for its seat. */
+  private static List<Integer> races(ConfigurableApplicationContext core) throws Exception {
+    List<Integer> tickets = new ArrayList<>();
+    for (int race = 0; race < RACES; race++) {
+      tickets.add(raceForSeatOne(core));
+    }
+    return tickets;
   }
 
   /** Every buyer tries to hold seat 1 at the same moment, then every winner checks out. */

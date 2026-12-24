@@ -151,6 +151,7 @@ Not done yet: property tests with random interleavings, a checker for the histor
 | [0012](docs/decisions/0012-answers-compared-with-the-database.md) | What visitors were told is compared with the database |
 | [0013](docs/decisions/0013-payments.md) | Taking money through a provider that may fail at any step |
 | [0014](docs/decisions/0014-tickets-compared-with-money.md) | Tickets are compared with the provider's own ledger |
+| [0016](docs/decisions/0016-time-limits.md) | Every wait for the database ends by itself |
 
 ## Incidents
 
@@ -169,6 +170,7 @@ No run so far has sold a seat twice in the real core. Every flaw found in merged
 | [0009](docs/incidents/0009-request-with-two-readings.md) | Some requests could be read in 2 ways, so a visitor could have made the auditor accuse the core falsely. | tests, before the merge |
 | [0010](docs/incidents/0010-broker-restart-erased-the-record.md) | A restart of the broker erased the record of 555 requests. | a drill on the running stack |
 | [0011](docs/incidents/0011-sold-once-without-looking.md) | The page called a seat "sold once" without looking whether anybody had bought it. | a drill on the running stack |
+| [0012](docs/incidents/0012-sale-stopped-after-lost-connections.md) | When the network dropped the connections to the database without closing them, the sale stopped until a restart. Nothing was sold twice, because nothing was sold at all. | fault test |
 | [0013](docs/incidents/0013-clock-set-back-false-alarm.md) | After the clock of the database had been set back, the auditor reported legal takeovers of expired holds as violations. A false alarm that only a test has seen. | fault test |
 
 ## Limitations
@@ -177,7 +179,8 @@ No run so far has sold a seat twice in the real core. Every flaw found in merged
 - The payment provider is a simulator that was written together with the sale. It misbehaves in the ways somebody thought of.
 - While the provider is down nobody can buy, and seats that have been checked out stay blocked until their hold ends, at most 5 minutes after it began.
 - An order can reach the provider after the sale has given up on it. The provider's notice repairs that. If the notice is lost as well, the auditor reports the money, and nobody sends it back by itself.
-- While the database is away, the core answers with a bare 500. The page and the kit treat it as "no answer", and a purchase that had begun goes on when the database is back.
+- While the database is away, the core answers 503 and asks for a repeat with the same key. The page repeats by itself up to 7 times and then says that the sale did not answer. A purchase that had begun goes on when the database is back.
+- If the network loses the connections to the database without closing them, the sessions that were idle stay on the server until TCP gives up on them. They hold no locks, but they count against the server's limit of connections.
 - The auditor starts from the answers that visitors got. If something changed in the database and no recorded request explains it, the auditor does not notice that as long as the result breaks no other rule. It also does not judge refusals.
 - A buyer whose hold has expired cannot start a new hold for that event until the cleanup job has marked the old one, which it does every second. Other buyers are not affected and can take the seats from the deadline on.
 - One person can open many sessions and hold many seats until the holds expire. The limit per address slows this down without preventing it.

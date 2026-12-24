@@ -106,6 +106,8 @@ final class OutboxRelay implements SmartLifecycle {
 
   private void relayAsLeader(JdbcClient jdbc) throws InterruptedException, ExecutionException {
     try {
+      // If this connection is lost, the database has to notice, or it keeps the lock for hours.
+      jdbc.sql("SET idle_session_timeout = '15s'").update();
       createTopic();
       Position position = position(jdbc);
       while (running) {
@@ -121,6 +123,7 @@ final class OutboxRelay implements SmartLifecycle {
     } finally {
       // The connection goes back to a pool, so the lock would outlive this loop.
       jdbc.sql("SELECT pg_advisory_unlock(:id)").param("id", LEADER_LOCK).query().singleRow();
+      jdbc.sql("RESET idle_session_timeout").update();
     }
   }
 

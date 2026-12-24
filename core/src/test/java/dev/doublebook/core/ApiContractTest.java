@@ -2,6 +2,7 @@ package dev.doublebook.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.zaxxer.hikari.HikariDataSource;
 import dev.doublebook.core.catalog.Catalog;
 import dev.doublebook.core.identity.TokenService;
 import java.net.URI;
@@ -9,9 +10,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -41,6 +46,7 @@ class ApiContractTest extends IntegrationTest {
 
   @Autowired TokenService tokens;
   @Autowired Catalog catalog;
+  @Autowired DataSource database;
 
   @Test
   void sessionTakesNoInputAndReturnsAGeneratedPseudonym() throws Exception {
@@ -92,6 +98,49 @@ class ApiContractTest extends IntegrationTest {
     assertThat(again.body().path("holdId").asString())
         .isEqualTo(first.body().path("holdId").asString());
     assertThat(changed.code()).isEqualTo("422 IDEMPOTENCY_KEY_REUSED");
+  }
+
+  /** The seat's row is locked for longer than the core waits, as if the database had stopped. */
+  @Test
+  void requestWithoutAnAnswerFromTheDatabaseCanBeRepeated() throws Exception {
+    String token = session();
+    long event = arena(4);
+    String key = key();
+
+    Reply first;
+    try (Connection other =
+            DriverManager.getConnection(
+                TestDatabase.jdbcUrl(), "core_app", TestDatabase.corePassword());
+        Statement statement = other.createStatement()) {
+      other.setAutoCommit(false);
+      statement.execute("SELECT 1 FROM seat WHERE event_id = " + event + " FOR UPDATE");
+      first = call("POST", holdsOf(event), token, key, "{\"seats\":[1]}");
+    }
+    Reply again = call("POST", holdsOf(event), token, key, "{\"seats\":[1]}");
+
+    assertThat(first.code()).isEqualTo("503 UNAVAILABLE");
+    assertThat(first.headers().firstValue("Retry-After")).contains("1");
+    assertThat(again.status()).isEqualTo(201);
+  }
+
+  /** A transaction whose connection was lost keeps its locks until the database ends it. */
+  @Test
+  void seatLockedByAnAbandonedTransactionIsFreeAgainInTime() throws Exception {
+    String token = session();
+    long event = arena(4);
+
+    Connection abandoned = database.getConnection();
+    try (Statement statement = abandoned.createStatement()) {
+      abandoned.setAutoCommit(false);
+      statement.execute("SELECT 1 FROM seat WHERE event_id = " + event + " FOR UPDATE");
+
+      Reply hold = call("POST", holdsOf(event), token, key(), "{\"seats\":[1]}");
+
+      assertThat(hold.status()).isEqualTo(201);
+    } finally {
+      // The database has closed it, so it may not go back to the pool.
+      database.unwrap(HikariDataSource.class).evictConnection(abandoned);
+    }
   }
 
   @Test

@@ -39,7 +39,7 @@ class ProxyController {
   private static final List<String> REQUEST_HEADERS =
       List.of("Authorization", "Idempotency-Key", "Payment-Signature", "Content-Type", "Accept");
   private static final List<String> ANSWER_HEADERS =
-      List.of("Content-Type", "Idempotent-Replay", "Cache-Control", "Server-Timing");
+      List.of("Content-Type", "Idempotent-Replay", "Cache-Control", "Server-Timing", "Retry-After");
 
   private final EdgeProperties properties;
   private final WireLog wireLog;

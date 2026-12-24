@@ -127,6 +127,21 @@ class ProxyTest extends EdgeTest {
     assertThat(read(key).getLast().status()).isZero();
   }
 
+  @Test
+  void visitorIsToldWhenToComeBack() throws Exception {
+    CORE_ANSWERS.put(
+        HOLDS,
+        exchange -> {
+          exchange.getResponseHeaders().set("Retry-After", "1");
+          json(503, "{\"code\":\"UNAVAILABLE\"}").to(exchange);
+        });
+
+    HttpResponse<String> answer = send(request(HOLDS).POST(BodyPublishers.ofString("{}")));
+
+    assertThat(answer.statusCode()).isEqualTo(503);
+    assertThat(answer.headers().firstValue("Retry-After")).contains("1");
+  }
+
   /** The core has more addresses than the public ones, its health report for example. */
   @ParameterizedTest
   @ValueSource(
