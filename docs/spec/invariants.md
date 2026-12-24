@@ -45,7 +45,7 @@ At every instant each seat has at most 1 valid ticket.
 - How it classically breaks: two transactions both read "free" and both write "sold".
 - Enforced by: the conversion from held to sold is a single conditional `UPDATE` that changes the seat only if it still carries this hold. A partial unique index on valid tickets per seat is the backstop if the application logic is wrong.
 - Audited by: a state query for seats with more than 1 valid ticket, the seat model replaying the event stream, the wire log (2 different tickets promised for one seat), and a check that the unique index still exists.
-- Attacked by: `race-one-seat`, `expired-hold-race`, `release-while-paying`, `sweep`.
+- Attacked by: `race-one-seat`, `expired-hold-race`, `release-while-paying`, `sweep`, `random-crowd`.
 - Since: stage 1.
 
 ### I2. Exclusive holds
@@ -55,7 +55,7 @@ At every instant each seat has at most 1 live hold, and a ticket is only ever is
 - How it classically breaks: an expired hold is given to a second buyer while the first buyer's payment is still on its way, and both end up with the seat.
 - Enforced by: claiming is a conditional `UPDATE` guarded by "free, or held with a deadline in the past". Taking over an expired hold moves the seat to the new hold in that one statement. The old hold's own row is marked expired by the cleanup job, because touching it here would break the lock order (see [decision 0004](../decisions/0004-lock-order.md)).
 - Audited by: state query for seats referenced by 2 live holds, seat model (a `SeatHeld` on a seat whose current hold has not ended).
-- Attacked by: `race-one-seat`, `expired-hold-race`, `multi-seat-overlap`, `late-webhook`.
+- Attacked by: `race-one-seat`, `expired-hold-race`, `multi-seat-overlap`, `late-webhook`, `random-crowd`.
 - Since: stage 1.
 
 ### I3. Capacity
@@ -96,7 +96,7 @@ Every payment the provider captured ends in exactly one of two outcomes within `
 - How it classically breaks: every call to an endpoint refreshes the timer, so a script keeps a seat forever.
 - Enforced by: the deadline is written by the database from database time, the extension is guarded by a flag in the same `UPDATE`, and claims treat a past deadline as free without waiting for a cleanup job.
 - Audited by: seat model (hold lifetime, number of extensions, takeover only after the deadline, a pause before the same buyer holds the seat again), state query for deadlines beyond `T_max`.
-- Attacked by: `expired-hold-race`, `rehold-loop`.
+- Attacked by: `expired-hold-race`, `rehold-loop`, `random-crowd`.
 - Since: stage 1 for (a) and for the `T_max` bound in (b), stage 3 for the single extension and for (c).
 
 ### I7. Idempotency
@@ -144,8 +144,8 @@ If the API answered that a hold was created or a ticket was issued, the database
 
 - How it classically breaks: the response is sent before the transaction commits, or the commit is acknowledged before it is durable.
 - Enforced by: responses are written after commit, and PostgreSQL runs with synchronous commit.
-- Audited by: every success in the wire log must have its hold, ticket or release in the database, for as long as the event exists, live and after fault injection.
-- Attacked by: `connection-abort`. Killing the database or the core in the middle of a request takes more than an HTTP client, so it belongs to the fault tests.
+- Audited by: every success in the wire log must have its hold, ticket or release in the database, for as long as the event exists. The fault tests run without the edge and its log. There the answers that buyers got are judged against a model of a seat, and the auditor checks the state.
+- Attacked by: `connection-abort`. Killing the database or the core in the middle of a request takes more than an HTTP client, so it belongs to the fault tests (`make faults`).
 - Since: stage 2 live, stage 3 under faults.
 
 ## The judge itself
@@ -200,22 +200,22 @@ void(k)           Sold(k, _)                 -> Free
 
 ## What is in place today
 
-Updated with every stage. Last update: 2026-12-23, payments of stage 3. The fault tests of stage 3 are not there yet.
+Updated with every stage. Last update: 2026-12-24, fault tests of stage 3.
 
 | Invariant | Enforced | Audited by | Attacked by |
 | --- | --- | --- | --- |
-| I1 | yes | state queries, seat model, index check, wire log | `race-one-seat`, `expired-hold-race`, `release-while-paying`, `sweep` |
-| I2 | yes | state queries, seat model | `race-one-seat`, `expired-hold-race`, `multi-seat-overlap`, `late-webhook` |
+| I1 | yes | state queries, seat model, index check, wire log | `race-one-seat`, `expired-hold-race`, `release-while-paying`, `sweep`, `random-crowd` |
+| I2 | yes | state queries, seat model | `race-one-seat`, `expired-hold-race`, `multi-seat-overlap`, `late-webhook`, `random-crowd` |
 | I3 | yes | count per event | `sweep` |
 | I4 | yes | provider's ledger | `forged-webhook`, `underpay` |
 | I5 | yes. An order that reaches the provider after the core has given up, and whose notice is lost as well, is found but not repaired | provider's ledger | `late-webhook`, `duplicate-webhook`, `out-of-order-webhooks`, `provider-timeout`, `underpay`, `release-while-paying` |
-| I6 (a) | yes | seat model: a takeover is legal only after the deadline | `expired-hold-race` |
+| I6 (a) | yes | seat model: a takeover is legal only after the deadline | `expired-hold-race`, `random-crowd` |
 | I6 (b) | yes | seat model, state query | a second checkout is covered by a test |
 | I6 (c) | yes, for holds that expired | seat model | `rehold-loop` |
 | I7 | yes | wire log | `replay`, `connection-abort` |
 | I8 | yes | wire log, seat model. An effect that no request explains is found only if its answer was recorded | `steal-hold` |
 | I9 | yes | provider's ledger | `forged-webhook`, `duplicate-webhook`, `out-of-order-webhooks`, `late-webhook` |
-| I11 | yes | wire log | `connection-abort`. Crashes in the middle of a request are not automated yet |
+| I11 | yes | wire log | `connection-abort`, and the fault tests, which kill the core and the database in the middle of requests. They run without the edge and its log |
 | I12 | yes, against the event table | version gaps and reuse, events held back by an open transaction, attempts missing from the wire log. A seat that changed without an event would go unnoticed | not yet |
 
 I10 belongs to a later stage and nothing here claims it.

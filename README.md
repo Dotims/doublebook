@@ -15,7 +15,7 @@ You need Docker with Compose, Java 25, Node 22.12 or newer, `make` and `openssl`
 
 ```sh
 make up       # builds everything and starts 7 containers, then open http://localhost:18080
-make attack   # 15 attacks from the command line, then the auditor's verdict
+make attack   # 16 attacks from the command line, then the auditor's verdict
 make judge    # the same race against a broken core, which the auditor has to catch
 ```
 
@@ -71,7 +71,7 @@ I1 to I9 and I11 are enforced, audited and attacked today:
 - A hold ends and cannot be renewed for ever (I6), a repeated request has one effect (I7), and only the owner can act (I8).
 - What the API promised to a visitor is in the database (I11).
 
-I10 is about the waiting room, which does not exist yet, and I12 is about the auditor itself. Crashes in the middle of a request have been tried by hand and are not part of the tests yet.
+I10 is about the waiting room, which does not exist yet, and I12 is about the auditor itself.
 
 ## How it works
 
@@ -110,13 +110,14 @@ More in [architecture](docs/architecture.md).
 | `PaymentTest` | The real core against the real simulator. Whatever the provider does, money and tickets agree at the end. That includes money that comes after the hold, a crash between the provider and the database, 20 workers on one payment, and the same facts in every order. |
 | `NoticeTest` | A notice without the provider's signature has no effect, and a signed one only makes the core ask. |
 | `PaymentSimTest` | The provider itself: one key moves money once, its ledger survives a restart, and it misbehaves in exactly the way that was ordered. |
-| `ApiContractTest` | The public contract over HTTP: status codes, error codes, the replay header, 401 for a token that is damaged, respelled or older than its buyer. |
+| `ApiContractTest`, `TimeLimitsTest` | The public contract over HTTP: status codes, error codes, the replay header, 401 for a token that is damaged, respelled or older than its buyer. A request that the database does not answer in time gets a 503 and succeeds when it is repeated with the same key. A seat behind an abandoned transaction is free again in time. |
 | `HoldReaperTest` | The cleanup job ends expired holds and frees only the seats they still own. |
 | `EventPurgeTest` | A closed sale takes no new holds and finishes the old ones. An old event disappears with everything that belongs to it, and nothing else does. |
+| `InterleavingTest`, `TurnsTest` | Up to 4 requests overlap on a real PostgreSQL, and a random generator picks whose statement runs next. The answers and the tables have to be what the same requests give one after the other, and a model without SQL says what that is. A failure prints the shortest history that still fails, with a seed that repeats it. |
 | `SeatWritersTest` | SQL that writes to the seat table lives in 6 classes: the catalog, which creates the rows, the 4 that change them, and the cleanup that deletes them. |
 | `SeatModelTest`, `HistoryAuditTest` | The auditor's own model: each legal step, each kind of illegal step with the invariant it breaks, events that arrive out of order, and gaps. |
 | `EventFeedTest` | The auditor's reader on a real PostgreSQL: late commits are not skipped, a backlog behind an open transaction is measured, a long history arrives in pages, a failed read is repeated. |
-| `AuditorChecksTest` | Sabotage by hand on the real schema. Each of the 8 state queries is triggered at least once, and no other check may fire. A violation survives a failed check and a restart, and is counted again only when it happens again. |
+| `AuditorChecksTest` | Sabotage by hand on the real schema. Each of the 8 state queries is triggered at least once, and no other check may fire. A violation survives a failed check and a restart, and is counted again only when it happens again. A clock that was set back does not turn a legal takeover into a violation. |
 | `JudgeTest` | The auditor catches the broken core, stays silent on the real one and calls itself blind while an open transaction hides new events. |
 | `WireJudgeTest` | The real core sells seats, then something breaks behind its back in 10 ways: a lost commit, a second sale of a seat, a hold that changed hands, a token that nobody was given. Each is caught by exactly the checks that should catch it. A record that was lost, cut or replaced leads to a public count of what is missing and never to an accusation. |
 | `MoneyChecksTest`, `MoneyJudgeTest` | The books are broken by hand in 10 ways, and each is caught by exactly the checks that should catch it. With the real core and the real simulator the auditor stays silent for every card, and it finds the lies of somebody who sits between the 2. |
@@ -126,12 +127,14 @@ More in [architecture](docs/architecture.md).
 | `WireLogTest` | The record opens before the first request, counts every second, closes with a last count, and opens again when the broker has lost it. |
 | `LiveMapTest`, `SeatViewTest` | Every viewer of the map ends with the real state, whatever order the news arrives in. A slow viewer is disconnected and holds up nobody. |
 | Attack kit | The same attacks from outside, over HTTP, judged by the auditor. |
-| `KitTest` | All 15 attacks against a real core, which has to hold, and the race against the broken one, which has to be called broken. |
+| `KitTest` | All 16 attacks against a real core, which has to hold. The race and the random crowd against the broken one, and both have to call it broken. |
+| `SeatHistoryTest` | The checker of what buyers were told: 13 histories of one seat that it has to accept or reject. |
+| `FaultTest` | One thing breaks for 2.5 seconds while 16 buyers fight over 12 seats: the core, the database or the broker is killed, the connections to the database are cut, silent, lost or slow, the provider is unreachable or silent, or the clock of the database jumps. Afterwards every buyer has an answer, all answers fit together, no purchase is left open and the auditor finds nothing. |
 | `SeatScenariosTest`, `PaymentScenariosTest`, `BotTest`, `VerdictTest` | The kit's own logic against a stub server: an outage is neither a success nor a break, and there is no verdict from an auditor that has not seen everything. |
 | `web/src/**/*.test.ts` | The geometry of the hall and the replay of a race: every seat is found where it is drawn, no seat of an open section lies under a panel, a finger gets at least 24 pixels. |
 | `web/e2e` | The page in a real browser, on a computer and a phone: a race, a purchase, a purchase with the keyboard alone, a request to the provider that hangs, a reload in the middle of a payment, a second visitor who sees a seat change, accessibility rules and contrast in both themes. |
 
-Not done yet: property tests with random interleavings, a checker for the histories clients observe, and fault injection.
+The fault tests take about 6 minutes, so `make test` leaves them out and `make faults` runs them. [Decision 0015](docs/decisions/0015-random-orders-histories-and-faults.md) says what the random orders, the histories and the faults do not reach.
 
 ## Decisions
 
@@ -151,6 +154,7 @@ Not done yet: property tests with random interleavings, a checker for the histor
 | [0012](docs/decisions/0012-answers-compared-with-the-database.md) | What visitors were told is compared with the database |
 | [0013](docs/decisions/0013-payments.md) | Taking money through a provider that may fail at any step |
 | [0014](docs/decisions/0014-tickets-compared-with-money.md) | Tickets are compared with the provider's own ledger |
+| [0015](docs/decisions/0015-random-orders-histories-and-faults.md) | Random orders, histories of buyers and faults as tests |
 | [0016](docs/decisions/0016-time-limits.md) | Every wait for the database ends by itself |
 
 ## Incidents
@@ -181,6 +185,7 @@ No run so far has sold a seat twice in the real core. Every flaw found in merged
 - An order can reach the provider after the sale has given up on it. The provider's notice repairs that. If the notice is lost as well, the auditor reports the money, and nobody sends it back by itself.
 - While the database is away, the core answers 503 and asks for a repeat with the same key. The page repeats by itself up to 7 times and then says that the sale did not answer. A purchase that had begun goes on when the database is back.
 - If the network loses the connections to the database without closing them, the sessions that were idle stay on the server until TCP gives up on them. They hold no locks, but they count against the server's limit of connections.
+- The fault tests run without the edge, so the checks of what visitors were told have not been tried under faults.
 - The auditor starts from the answers that visitors got. If something changed in the database and no recorded request explains it, the auditor does not notice that as long as the result breaks no other rule. It also does not judge refusals.
 - A buyer whose hold has expired cannot start a new hold for that event until the cleanup job has marked the old one, which it does every second. Other buyers are not affected and can take the seats from the deadline on.
 - One person can open many sessions and hold many seats until the holds expire. The limit per address slows this down without preventing it.
