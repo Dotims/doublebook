@@ -9,6 +9,8 @@ type Colours = Record<(typeof COLOURS)[number], string>;
 /** A race takes a few hundred ms, so the replay is slower than life. */
 const REPLAY_MS = 4200;
 const PX_PER_TICK = 84;
+/** Half of the widest label on the scale. */
+const HALF_TICK = 30;
 const ON_THE_WAY = 0.45;
 
 const KEYS: Record<string, number> = {
@@ -124,7 +126,11 @@ export function Strip({ lanes, linedUp, replaying, onFinished, picked }: Props) 
         {last >= 0 &&
           size.width > 0 &&
           ticks(duration, Math.max(2, Math.floor(size.width / PX_PER_TICK))).map((tick) => (
-            <span key={tick} data-first={tick === 0} style={{ left: x(tick) }}>
+            <span
+              key={tick}
+              data-at={tick === 0 ? "start" : x(tick) + HALF_TICK > size.width ? "end" : undefined}
+              style={{ left: x(tick) }}
+            >
               {tick === 0 ? "start" : millis(tick)}
             </span>
           ))}

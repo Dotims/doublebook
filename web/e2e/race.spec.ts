@@ -1,4 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+
+/** The page gets this race instead of the latest one. The winner does not manage to pay. */
+async function showUnpaidRace(page: Page, endMs: number) {
+  const shot = { startMs: 0, coreMs: 1, endMs, refusedBy: "", phases: { look: 1, claim: 1 } };
+  const steps = [
+    { type: "start", data: { eventId: 1, buyers: 2 } },
+    { type: "shot", data: { ...shot, buyer: 0, status: 201, code: "" } },
+    { type: "shot", data: { ...shot, buyer: 1, status: 409, code: "SEATS_TAKEN" } },
+    { type: "checkout", data: { copy: 1, startMs: 9, endMs: 12, status: 502, code: "NO_ANSWER" } },
+    { type: "seat", data: { status: "HELD", version: 1, tickets: 0 } },
+    {
+      type: "verdict",
+      data: {
+        obstacle: null,
+        newViolations: 0,
+        eventsChecked: 1,
+        requestsRead: 3,
+        secondsAfterTheRace: 1,
+      },
+    },
+  ];
+  await page.route("**/api/v1/attacks/last-race", (route) =>
+    route.fulfill({ body: steps.map((step) => JSON.stringify(step)).join("\n") }),
+  );
+  await page.goto("/");
+}
 
 test("a race ends with one winner and a verdict", async ({ page }) => {
   await page.goto("/");
@@ -21,31 +47,21 @@ test("a race ends with one winner and a verdict", async ({ page }) => {
 });
 
 test("a seat that nobody bought is not called sold", async ({ page }) => {
-  const shot = { startMs: 0, coreMs: 1, endMs: 9, refusedBy: "", phases: { look: 1, claim: 1 } };
-  const steps = [
-    { type: "start", data: { eventId: 1, buyers: 2 } },
-    { type: "shot", data: { ...shot, buyer: 0, status: 201, code: "" } },
-    { type: "shot", data: { ...shot, buyer: 1, status: 409, code: "SEATS_TAKEN" } },
-    { type: "checkout", data: { copy: 1, startMs: 9, endMs: 12, status: 502, code: "NO_ANSWER" } },
-    { type: "seat", data: { status: "HELD", version: 1, tickets: 0 } },
-    {
-      type: "verdict",
-      data: {
-        obstacle: null,
-        newViolations: 0,
-        eventsChecked: 1,
-        requestsRead: 3,
-        secondsAfterTheRace: 1,
-      },
-    },
-  ];
-  await page.route("**/api/v1/attacks/last-race", (route) =>
-    route.fulfill({ body: steps.map((step) => JSON.stringify(step)).join("\n") }),
-  );
-  await page.goto("/");
+  await showUnpaidRace(page, 9);
 
   await expect(page.locator(".ruling")).toContainText("Not sold.");
   await expect(page.locator(".ruling")).not.toContainText("Sold once.");
+});
+
+test("a round value at the very end of the scale stays on the page", async ({ page }) => {
+  await showUnpaidRace(page, 599);
+
+  await expect(page.getByText("600 ms", { exact: true })).toBeVisible();
+  const scale = await page.locator(".strip-axis").boundingBox();
+  const label = await page.getByText("600 ms", { exact: true }).boundingBox();
+  expect((label?.x ?? 0) + (label?.width ?? 0)).toBeLessThanOrEqual(
+    (scale?.x ?? 0) + (scale?.width ?? 0),
+  );
 });
 
 test("the race can be read with the keyboard", async ({ page }) => {

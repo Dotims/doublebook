@@ -50,10 +50,10 @@ test("half of the money buys nothing and goes back", async ({ page }) => {
   await payOneSeat(page, "takes only half of the money");
   await expect(panel(page).getByText("Your money went back.")).toBeVisible();
   await expect(money(page)).toContainText(
-    /(Provider answers|Answer to request \d): took €[\d.]+ of €/,
+    /(Provider answers|Answer to request \d)(, \d+ times)?: took €[\d.]+ of €/,
   );
   await expect(money(page)).toContainText(
-    /(Provider answers|Answer to request \d): sent €[\d.]+ back/,
+    /(Provider answers|Answer to request \d)(, \d+ times)?: sent €[\d.]+ back/,
   );
 
   await page.getByRole("button", { name: "Choose seats again" }).click();

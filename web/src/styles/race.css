@@ -145,8 +145,12 @@ input[type="range"]:active::-webkit-slider-thumb {
   white-space: nowrap;
 }
 
-.strip-axis span[data-first="true"] {
+.strip-axis span[data-at="start"] {
   transform: none;
+}
+
+.strip-axis span[data-at="end"] {
+  transform: translateX(-100%);
 }
 
 .strip-bed {
