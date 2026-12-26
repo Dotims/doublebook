@@ -91,10 +91,16 @@
   }
 }
 
+/* The page for an address that does not exist: a headline, the floor, and 2 ways out. */
+.lost {
+  --ems: 11.6;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+
 @media (min-width: 64rem) {
-  /* One line from edge to edge: the text is 11.36 times as wide as its size. */
+  /* One line from edge to edge: the text is a little less than so many times as wide as its size. */
   .opening h1 {
-    font-size: calc(100cqw / 11.36);
+    font-size: calc(100cqw / var(--ems, 11.36));
     white-space: nowrap;
   }
 
