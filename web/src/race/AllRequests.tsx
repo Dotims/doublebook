@@ -1,7 +1,6 @@
 import { memo, useState } from "react";
 import { millis } from "../lib/format";
-import type { Lane } from "./model";
-import { verdictOf } from "./Strip";
+import { type Lane, verdictOf } from "./model";
 
 /** The same race as a table, for those who cannot or do not want to read the drawing. */
 export const AllRequests = memo(function AllRequests({ lanes }: { lanes: Lane[] }) {

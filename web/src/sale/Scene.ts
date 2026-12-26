@@ -276,7 +276,7 @@ export class Scene {
     const size = Math.min(14, Math.max(11, scale * 0.75));
     context.globalAlpha = (this.strengthOf(wedge) - FAINT) / (1 - FAINT);
     context.fillStyle = this.palette.muted;
-    context.font = `550 ${size * density()}px "Archivo Variable"`;
+    context.font = `550 ${size * density()}px "Special Gothic"`;
     context.textAlign = "center";
     context.textBaseline = "middle";
     for (let row = 1; row <= wedge.rows; row++) {

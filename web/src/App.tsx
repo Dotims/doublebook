@@ -1,6 +1,8 @@
-import { useEffect } from "react";
+import { type MouseEvent, useEffect } from "react";
 import { Link, usePath } from "./lib/router";
 import { useTheme } from "./lib/theme";
+import { changeLights } from "./lib/transition";
+import { NotFound } from "./NotFound";
 import { RacePage } from "./race/RacePage";
 import { SalePage } from "./sale/SalePage";
 
@@ -13,19 +15,23 @@ export function App() {
   const path = usePath();
   const [theme, toggleTheme] = useTheme();
   const page = PAGES.find((p) => p.path === path);
+  const lightsUp = theme === "light";
 
   useEffect(() => {
     document.title = page?.title ?? "doublebook: no such page";
   }, [page]);
+
+  const switchLights = (event: MouseEvent) =>
+    changeLights(!lightsUp, lampOf(event.currentTarget), toggleTheme);
 
   return (
     <>
       <a className="skip" href="#content">
         Skip to the content
       </a>
-      <header className="wrap top">
+      <header className="top">
         <Link className="brand" href="/">
-          <img src="/seat.svg" alt="" />
+          <img src="/seat.svg" alt="" width="28" height="26" />
           doublebook
         </Link>
         <nav aria-label="Pages">
@@ -35,29 +41,17 @@ export function App() {
             </Link>
           ))}
         </nav>
-        <button
-          type="button"
-          className="theme"
-          onClick={toggleTheme}
-          aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"}
-        >
-          <ThemeIcon dark={theme === "dark"} />
+        <button type="button" className="lights" onClick={switchLights} aria-pressed={lightsUp}>
+          <StageLamp />
+          <span>House lights</span>
         </button>
       </header>
       <main id="content">
         {path === "/" && <RacePage />}
         {path === "/sale" && <SalePage />}
-        {!page && (
-          <section className="wrap race">
-            <h1>There is nothing here</h1>
-            <p className="lead">
-              <Link href="/">Go to the race for one seat</Link> or{" "}
-              <Link href="/sale">look at the hall</Link>.
-            </p>
-          </section>
-        )}
+        {!page && <NotFound />}
       </main>
-      <footer className="wrap foot">
+      <footer className="foot">
         <p>
           A demonstration. The concert, the tickets and the money are not real. You get a random
           name, nobody asks who you are, and everything is deleted within 3 days.
@@ -67,12 +61,20 @@ export function App() {
   );
 }
 
-/** A stage lamp: on for the light theme, off for the dark one. */
-function ThemeIcon({ dark }: { dark: boolean }) {
+/** The light around the chair if it is on the screen, or else the switch. */
+function lampOf(button: Element) {
+  const pool = document.querySelector(".arena-light")?.getBoundingClientRect();
+  const visible = pool && pool.top > 0 && pool.bottom < window.innerHeight;
+  const { x, y, width, height } = visible ? pool : button.getBoundingClientRect();
+  const radius = visible ? Math.min(width, height) / 2 : 0;
+  return { x: x + width / 2, y: y + height / 2, radius };
+}
+
+function StageLamp() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <path d="M7 3h10l2 9H5z" strokeLinejoin="round" fill={dark ? "none" : "currentColor"} />
-      <path d="M7 16l-2 5M12 16v5M17 16l2 5" strokeLinecap="round" opacity={dark ? 0.25 : 1} />
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path className="beam" d="M6 13.2h12l4.2 9.6H1.8z" />
+      <path d="M11 0h2v3h3l2.5 9h-13L8 3h3z" />
     </svg>
   );
 }

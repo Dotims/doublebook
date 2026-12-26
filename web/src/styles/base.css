@@ -1,82 +1,91 @@
-@import "@fontsource-variable/archivo/wdth.css";
+@font-face {
+  font-family: Savate;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("@fontsource-variable/savate/files/savate-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Special Gothic";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("@fontsource-variable/special-gothic/files/special-gothic-latin-wght-normal.woff2")
+    format("woff2");
+}
 
 /* Registered, so a canvas can read the colour that light-dark() has chosen. */
 @property --ground {
   syntax: "<color>";
   inherits: true;
-  initial-value: #ffffff;
-}
-@property --hall {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #eef1f8;
-}
-@property --line {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #d5dbea;
+  initial-value: #f3a48b;
 }
 @property --ink {
   syntax: "<color>";
   inherits: true;
-  initial-value: #141a3d;
+  initial-value: #2a1121;
 }
 @property --muted {
   syntax: "<color>";
   inherits: true;
-  initial-value: #5a6288;
+  initial-value: #63283a;
 }
-@property --free {
+@property --paint {
   syntax: "<color>";
   inherits: true;
-  initial-value: #4468e0;
+  initial-value: #fbc9b4;
 }
-@property --held {
+@property --pool {
   syntax: "<color>";
   inherits: true;
-  initial-value: #c98100;
+  initial-value: #fbc9b4;
 }
-@property --you {
+@property --rim {
   syntax: "<color>";
   inherits: true;
-  initial-value: #d3006c;
+  initial-value: #fff3ea;
 }
-@property --on-you {
+@property --shade {
   syntax: "<color>";
   inherits: true;
-  initial-value: #ffffff;
+  initial-value: #dc8674;
 }
-@property --sold {
+@property --seat {
   syntax: "<color>";
   inherits: true;
-  initial-value: #8a91aa;
+  initial-value: #1d3fe0;
 }
-@property --lane {
+@property --seat-back {
   syntax: "<color>";
   inherits: true;
-  initial-value: #929cc0;
+  initial-value: #1630b4;
 }
 
+/* The page is a theatre floor seen from the lighting rig. Light: the house lights are up. */
 :root {
   color-scheme: light dark;
-  --ground: light-dark(#ffffff, #151a45);
-  --hall: light-dark(#eef1f8, #1d2358);
-  --line: light-dark(#d5dbea, #343c7a);
-  --ink: light-dark(#141a3d, #edeffc);
-  --muted: light-dark(#5a6288, #a7afd8);
-  /* A colour always means the same: a free seat, somebody deciding, you. */
-  --free: light-dark(#4468e0, #6b88f2);
-  --held: light-dark(#c98100, #cf8b00);
-  --you: light-dark(#d3006c, #ee4a93);
-  --on-you: light-dark(#ffffff, #10142f);
-  --sold: light-dark(#8a91aa, #656b82);
-  --lane: light-dark(#929cc0, #6b76b3);
-  --broken: light-dark(#a80014, #ff8a80);
+  --ground: light-dark(#f3a48b, #1b0e18);
+  --ink: light-dark(#2a1121, #fff0e6);
+  --muted: light-dark(#63283a, #c99a90);
+  --line: light-dark(#cf7c66, #4a2a3c);
+  --paint: light-dark(#fbc9b4, #3a2030);
+  --pool: light-dark(#fbc9b4, #f3a48b);
+  --rim: light-dark(#fff3ea, #fff0e6);
+  --shade: light-dark(#dc8674, #ad595c);
+  /* Blue is the chair, and nothing else. */
+  --seat: light-dark(#1d3fe0, #3f5cf0);
+  --seat-back: light-dark(#1630b4, #2a43c4);
+  --seat-text: light-dark(#1630b4, #8ea6ff);
+  /* The other half of the house. */
+  --band: light-dark(#2a1121, #f3a48b);
+  --on-band: light-dark(#f3a48b, #2a1121);
+  --action: light-dark(#2a1121, #f3a48b);
+  --on-action: light-dark(#fff3ea, #2a1121);
+  --broken: light-dark(#8f0016, #ff9c8f);
 
-  --out: cubic-bezier(0.23, 1, 0.32, 1);
-  --in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --gutter: clamp(1rem, 4vw, 2.5rem);
-  --page: 75rem;
+  --out: cubic-bezier(0.22, 1, 0.36, 1);
+  --gutter: clamp(1rem, 3.4vw, 3.5rem);
+  --page: 100rem;
+  --top: 4.75rem;
 }
 
 *,
@@ -94,11 +103,16 @@ body {
   margin: 0;
   background: var(--ground);
   color: var(--ink);
-  font-family: "Archivo Variable", system-ui, sans-serif;
-  font-size: 1.0625rem;
-  line-height: 1.5;
+  font-family: "Special Gothic", system-ui, sans-serif;
+  font-size: 1.125rem;
+  line-height: 1.42;
   font-variant-numeric: tabular-nums;
   text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--seat-back);
+  color: #fff3ea;
 }
 
 h1,
@@ -123,41 +137,42 @@ ul {
 h1,
 h2,
 .big {
-  font-stretch: 68%;
-  font-weight: 800;
-  line-height: 0.95;
-  text-wrap: balance;
+  font-family: Savate, "Special Gothic", system-ui, sans-serif;
+  font-weight: 900;
+  line-height: 0.92;
+  letter-spacing: -0.015em;
 }
 
 h1 {
-  font-size: clamp(3rem, 1.6rem + 6.2vw, 6rem);
+  font-size: clamp(2.9rem, 13vw, 7rem);
 }
 
 h2 {
-  font-size: clamp(2rem, 1.4rem + 2.4vw, 3.25rem);
+  font-size: clamp(2.5rem, 1.5rem + 4vw, 5rem);
+  text-wrap: balance;
 }
 
-.big {
-  font-size: clamp(3rem, 2.4rem + 2.4vw, 4.5rem);
+h3 {
+  font-size: 1.125rem;
+  font-weight: 700;
 }
 
 a {
   color: inherit;
-  text-decoration-color: var(--lane);
+  text-decoration-thickness: 1.5px;
   text-underline-offset: 0.2em;
-  transition: text-decoration-color 160ms ease;
+  transition: text-decoration-thickness 160ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   a:hover {
-    text-decoration-color: currentColor;
+    text-decoration-thickness: 3px;
   }
 }
 
 :focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
-  border-radius: 4px;
 }
 
 button,
@@ -172,38 +187,53 @@ select {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  min-height: 3.25rem;
-  padding: 0 1.5rem;
+  min-height: 3.75rem;
+  padding: 0 1.75rem 0.1rem;
   border: 0;
-  border-radius: 10px;
-  background: var(--you);
-  color: var(--on-you);
-  font-weight: 650;
+  background: var(--action);
+  color: var(--on-action);
+  font-family: Savate, "Special Gothic", system-ui, sans-serif;
+  font-size: 1.375rem;
+  font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   transition:
-    transform 160ms var(--out),
-    opacity 160ms ease,
-    background-color 160ms ease;
+    transform 200ms var(--out),
+    background-color 200ms ease,
+    color 200ms ease;
 }
 
 .button:disabled {
-  opacity: 0.55;
+  background: var(--line);
+  color: var(--ink);
   cursor: default;
 }
 
 .button:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translateY(3px);
 }
 
 .button.quiet {
-  background: transparent;
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--line);
+  min-height: 2.75rem;
+  padding-inline: 1.1rem;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 1.125rem;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 2px currentColor;
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .button:hover:not(:disabled) {
+    background: var(--seat-back);
+    color: #fff3ea;
+  }
+
   .button.quiet:hover:not(:disabled) {
-    background: var(--hall);
+    background: var(--action);
+    color: var(--on-action);
+    box-shadow: none;
   }
 }
 
@@ -215,18 +245,18 @@ table {
 
 th,
 td {
-  padding: 0.7rem 1.5rem 0.7rem 0;
+  padding: 0.65rem 1.5rem 0.65rem 0;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 
 thead th {
-  font-weight: 500;
+  font-weight: 400;
   color: var(--muted);
 }
 
 tbody th {
-  font-weight: 650;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -243,9 +273,15 @@ tbody th {
   white-space: nowrap;
 }
 
-.wrap {
-  width: min(100% - 2 * var(--gutter), var(--page));
-  margin-inline: auto;
+.wrap,
+.top,
+.foot,
+.opening {
+  padding-inline: max(var(--gutter), (100% - var(--page)) / 2);
+}
+
+[data-broken="true"] {
+  color: var(--broken);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -254,6 +290,8 @@ tbody th {
   *::after {
     /* biome-ignore lint/complexity/noImportantStyles: it has to win over every animation */
     animation-duration: 1ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: it has to win over every animation */
+    animation-delay: 0ms !important;
     /* biome-ignore lint/complexity/noImportantStyles: it has to win over every transition */
     transition-duration: 1ms !important;
   }

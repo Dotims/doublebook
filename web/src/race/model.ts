@@ -112,3 +112,16 @@ export function ticks(duration: number, most: number): number[] {
   const step = [1, 2, 5, 10].map((n) => n * power).find((n) => duration / n <= most) ?? 10 * power;
   return Array.from({ length: Math.floor(duration / step) + 1 }, (_, i) => i * step);
 }
+
+export function verdictOf({ outcome, shot }: Lane): string {
+  switch (outcome) {
+    case "won":
+      return "got the seat";
+    case "waited":
+      return "stood in line and lost";
+    case "late":
+      return "found it taken";
+    case "failed":
+      return `got no clear answer (${shot.status || shot.code})`;
+  }
+}

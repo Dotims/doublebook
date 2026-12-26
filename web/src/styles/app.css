@@ -1,8 +1,9 @@
 .top {
   display: flex;
   align-items: center;
-  gap: clamp(0.75rem, 3vw, 2rem);
-  padding-block: 1rem;
+  gap: clamp(0.75rem, 3vw, 2.25rem);
+  height: var(--top);
+  view-transition-name: top;
 }
 
 .brand {
@@ -10,59 +11,106 @@
   align-items: center;
   gap: 0.6rem;
   margin-right: auto;
-  font-size: 1.25rem;
-  font-weight: 750;
-  letter-spacing: -0.01em;
+  padding-block: 0.5rem;
+  font-family: Savate, "Special Gothic", system-ui, sans-serif;
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1;
   text-decoration: none;
 }
 
 .brand img {
-  width: 1.75rem;
-  height: 1.75rem;
+  transition: transform 500ms var(--out);
 }
 
 .top nav {
   display: flex;
-  gap: clamp(0.8rem, 3vw, 1.5rem);
+  gap: clamp(0.9rem, 3vw, 2rem);
   white-space: nowrap;
 }
 
-/* The logo alone has to do on the narrowest phones. */
-@media (max-width: 23rem) {
-  .brand {
-    font-size: 0;
-  }
-}
-
 .top nav a {
+  position: relative;
   padding-block: 0.6rem;
   text-decoration: none;
 }
 
-.top nav a[aria-current="page"] {
-  font-weight: 700;
-  box-shadow: inset 0 -3px 0 var(--ink);
+/* The line under the page that is open. The others get it from the left when they are pointed at. */
+.top nav a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0.35rem;
+  height: 3px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 320ms var(--out);
 }
 
-.theme {
+.top nav a[aria-current="page"]::after {
+  transform: none;
+}
+
+.lights {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   min-width: 2.75rem;
   min-height: 2.75rem;
-  margin-right: -0.7rem;
-  padding: 0.6rem;
+  margin-right: -0.4rem;
+  padding: 0 0.4rem;
   border: 0;
   background: none;
   cursor: pointer;
-  transition: transform 160ms var(--out);
 }
 
-.theme:active {
-  transform: scale(0.94);
+.lights svg {
+  width: 1.625rem;
+  height: 1.625rem;
+  fill: currentColor;
+  overflow: visible;
 }
 
-.theme svg {
-  display: block;
-  width: 1.5rem;
-  height: 1.5rem;
+.lights .beam {
+  fill: var(--rim);
+  stroke: transparent;
+  stroke-width: 1.5;
+  transition:
+    fill 300ms ease,
+    stroke 300ms ease;
+}
+
+.lights[aria-pressed="false"] .beam {
+  fill: transparent;
+  stroke: currentColor;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .brand:hover img {
+    transform: rotate(180deg);
+  }
+
+  .top nav a:hover::after {
+    transform: none;
+  }
+
+  .lights:hover .beam {
+    fill: var(--pool);
+  }
+}
+
+@media (max-width: 40rem) {
+  .lights span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+/* The mark alone has to do on the narrowest phones. */
+@media (max-width: 26rem) {
+  .brand {
+    font-size: 0;
+  }
 }
 
 .skip {
@@ -80,12 +128,52 @@
 }
 
 .foot {
-  margin-top: clamp(4rem, 3rem + 4vw, 6rem);
-  padding-block: 2rem 3rem;
-  border-top: 1px solid var(--line);
+  padding-block: clamp(2rem, 4vw, 3.5rem);
   color: var(--muted);
 }
 
 .foot p {
-  max-width: 70ch;
+  max-width: 62ch;
+}
+
+/* The change of the lights is one circle, so nothing may fade. */
+:root:is([data-change="lights-up"], [data-change="lights-down"]) {
+  .top {
+    view-transition-name: none;
+  }
+
+  &::view-transition-old(root),
+  &::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+}
+
+:root[data-change="lights-down"]::view-transition-old(root) {
+  z-index: 1;
+}
+
+/* Another page: the camera goes down to it. */
+:root[data-change="page"] {
+  &::view-transition-old(root) {
+    animation: leave 160ms ease-in both;
+  }
+
+  &::view-transition-new(root) {
+    animation: enter 420ms var(--out) both;
+  }
+}
+
+@keyframes leave {
+  to {
+    opacity: 0;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }

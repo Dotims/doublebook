@@ -1,11 +1,23 @@
 import { type AnchorHTMLAttributes, useSyncExternalStore } from "react";
+import { changePage } from "./transition";
+
+let shown = window.location.pathname;
 
 function subscribe(changed: () => void) {
-  window.addEventListener("popstate", changed);
-  return () => window.removeEventListener("popstate", changed);
+  // The hall keeps its open section in the history too, and that is not another page.
+  const moved = () => {
+    if (window.location.pathname === shown) return;
+    changePage(() => {
+      shown = window.location.pathname;
+      window.scrollTo(0, 0);
+      changed();
+    });
+  };
+  window.addEventListener("popstate", moved);
+  return () => window.removeEventListener("popstate", moved);
 }
 
-export const usePath = () => useSyncExternalStore(subscribe, () => window.location.pathname);
+export const usePath = () => useSyncExternalStore(subscribe, () => shown);
 
 interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
   href: string;
@@ -26,7 +38,6 @@ export function Link({ href, onClick, ...rest }: LinkProps) {
         if (href === window.location.pathname) return;
         window.history.pushState(null, "", href);
         window.dispatchEvent(new PopStateEvent("popstate"));
-        window.scrollTo(0, 0);
       }}
     />
   );

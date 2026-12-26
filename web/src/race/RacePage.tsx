@@ -1,20 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { Crowd } from "../crowd/Crowd";
 import { ApiError, lastRace, type RaceStep, race } from "../lib/api";
 import { count, millis, plural } from "../lib/format";
 import { AllRequests } from "./AllRequests";
+import { Arena } from "./Arena";
 import { Bot } from "./Bot";
-import {
-  answeredBy,
-  type Lane,
-  lastAnswer,
-  longestLine,
-  type Outcome,
-  type Shot,
-  tally,
-  toLanes,
-} from "./model";
-import { slowdown, useReplay } from "./replay";
-import { Strip } from "./Strip";
+import { Ended } from "./Ended";
+import { type Lane, lastAnswer, type Shot, toLanes } from "./model";
+import { msInOneSecond, slowdown, useReplay } from "./replay";
 import { Yourself } from "./Yourself";
 
 type Of<T extends RaceStep["type"]> = Extract<RaceStep, { type: T }>["data"];
@@ -30,6 +23,9 @@ interface Run {
 type Stage = "empty" | "lining-up" | "racing" | "replay" | "over";
 
 const NO_RUN: Run = { buyers: 0, shots: [], payments: [], seat: null, verdict: null };
+const NO_LANES: Lane[] = [];
+const FEWEST = 10;
+const MOST = 500;
 
 function add(run: Run, step: RaceStep): Run {
   switch (step.type) {
@@ -54,11 +50,14 @@ export function RacePage() {
   const [stage, setStage] = useState<Stage>("empty");
   const [own, setOwn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [picked, setPicked] = useState<Outcome | null>(null);
+  /** What the people on the floor stand for. */
+  const [written, setWritten] = useState(`${buyers}`);
   const current = useRef<AbortController | null>(null);
+  const crowd = useRef<Crowd | null>(null);
 
   useEffect(() => {
     const visit = new AbortController();
+    crowd.current?.stand(["200"], 200);
     lastRace(visit.signal)
       .then((steps) => {
         if (current.current) return;
@@ -73,21 +72,38 @@ export function RacePage() {
   }, []);
 
   const complete = run.shots.length > 0 && run.shots.length === run.buyers;
-  const lanes = useMemo(() => (complete ? toLanes(run.shots) : []), [complete, run.shots]);
+  const lanes = useMemo(() => (complete ? toLanes(run.shots) : NO_LANES), [complete, run.shots]);
   // The last verdict keeps its place while the next race runs, so the page does not jump.
   const results = useRef<{ run: Run; lanes: Lane[] } | null>(null);
   if (stage === "over" && complete) results.current = { run, lanes };
   const finished = useCallback(() => setStage("over"), []);
   const now = useReplay(lanes, stage === "replay", finished);
 
+  const tickets = run.seat?.tickets ?? null;
+  useEffect(() => {
+    if (stage === "replay") crowd.current?.begin(lanes, msInOneSecond(lanes));
+  }, [stage, lanes]);
+  useEffect(() => crowd.current?.clock(now), [now]);
+  useEffect(() => {
+    if (!own || tickets === null || (stage !== "replay" && stage !== "over")) return;
+    const words = ending(tickets);
+    crowd.current?.end(words);
+    setWritten(words.join(" "));
+  }, [own, stage, tickets]);
+
+  const write = (people: number, eager = false) => {
+    setWritten(`${people}`);
+    crowd.current?.stand([`${people}`], people, eager);
+  };
+
   const start = async () => {
     const abort = new AbortController();
     current.current = abort;
     setProblem(null);
-    setPicked(null);
     setOwn(true);
     setRun({ ...NO_RUN, buyers });
     setStage("lining-up");
+    write(buyers, true);
     let latest: Run = { ...NO_RUN, buyers };
     try {
       for await (const step of race(buyers, abort.signal)) {
@@ -104,8 +120,10 @@ export function RacePage() {
     } catch (e) {
       if (abort.signal.aborted) return;
       setProblem(e instanceof ApiError ? `${e.message}.` : "The race broke off.");
+      setOwn(false);
       setRun(results.current?.run ?? NO_RUN);
       setStage(results.current ? "over" : "empty");
+      write(buyers);
     }
   };
 
@@ -113,41 +131,44 @@ export function RacePage() {
 
   return (
     <>
-      <section className="wrap race">
+      <section className="opening">
         <h1>Try to sell one seat twice</h1>
-        <div className="race-head">
-          <p className="lead">
-            This concert sale is open to attack. Send a crowd at one seat in the same instant and
-            see what happened to every single request. If 2 people ever end up with the same seat,
-            this page says so.
-          </p>
-          <Controls buyers={buyers} onChange={setBuyers} busy={busy} onStart={start} />
-        </div>
-        <div className="race-caption">
-          <p role="status">{problem ?? statusText(stage, own, run.buyers, lanes)}</p>
-          <ul aria-label="What the colours mean">
-            <li data-lane="way">on the way</li>
-            <li data-lane="served">being served</li>
-            <li data-lane="line">in line for the seat</li>
-            <li data-lane="won">got it</li>
-          </ul>
-        </div>
-        <Strip lanes={lanes} linedUp={run.buyers || buyers} now={now} picked={picked} />
-        {stage !== "empty" && (
-          <Groups
-            lanes={answeredBy(lanes, now)}
-            payments={stage === "over" ? run.payments : null}
-            picked={picked}
-            onPick={setPicked}
-          />
-        )}
-        {results.current && (
-          <div className="results" data-ready={stage === "over"}>
-            <Ruling run={results.current.run} />
-            <AllRequests lanes={results.current.lanes} />
-          </div>
-        )}
+        <p className="lead">
+          Everybody below is one request to a concert sale that is open to attack. They all want the
+          same chair.
+        </p>
+        <Arena
+          crowd={crowd}
+          label={`People seen from above stand in the shape of the words ${written}, next to one chair`}
+        />
+        <Controls
+          buyers={buyers}
+          onChange={(people) => {
+            setBuyers(people);
+            write(people);
+          }}
+          busy={busy}
+          onStart={start}
+        />
+        <p role="status">{problem ?? statusText(stage, own, run.buyers, lanes)}</p>
       </section>
+      {stage !== "empty" && (
+        <section className="wrap race">
+          <h2>Where they all ended up</h2>
+          <Ended
+            lanes={lanes}
+            before={results.current?.lanes ?? NO_LANES}
+            now={now}
+            payments={stage === "over" ? run.payments : null}
+          />
+          {results.current && (
+            <div className="results" data-ready={stage === "over"}>
+              <Ruling run={results.current.run} />
+              <AllRequests lanes={results.current.lanes} />
+            </div>
+          )}
+        </section>
+      )}
       <Bot />
       <Yourself />
     </>
@@ -179,21 +200,24 @@ function Controls(props: {
   onStart: () => void;
 }) {
   const id = useId();
+  const { buyers, busy } = props;
+  const at = `${((buyers - FEWEST) / (MOST - FEWEST)) * 100}%`;
   return (
-    <div className="race-controls">
-      <button type="button" className="button" disabled={props.busy} onClick={props.onStart}>
-        Send {count(props.buyers)} buyers
+    <div className="send">
+      <button type="button" className="button" disabled={busy} onClick={props.onStart}>
+        Send {count(buyers)} buyers
       </button>
-      <div className="race-buyers">
+      <div className="how-many">
         <label htmlFor={id}>How many at once</label>
         <input
           id={id}
           type="range"
-          min={10}
-          max={500}
+          min={FEWEST}
+          max={MOST}
           step={10}
-          value={props.buyers}
-          style={{ "--at": `${((props.buyers - 10) / 490) * 100}%` } as React.CSSProperties}
+          value={buyers}
+          disabled={busy}
+          style={{ "--at": at } as React.CSSProperties}
           onChange={(event) => props.onChange(event.target.valueAsNumber)}
         />
       </div>
@@ -201,95 +225,41 @@ function Controls(props: {
   );
 }
 
-/** Counts the buyers who have their answer. During a replay that is a part of them. */
-function Groups(props: {
-  lanes: Lane[];
-  /** Null until the race is over. */
-  payments: Run["payments"] | null;
-  picked: Outcome | null;
-  onPick: (outcome: Outcome | null) => void;
-}) {
-  const { lanes, payments } = props;
-  const over = payments !== null;
-  const groups = tally(lanes);
-
-  const group = (outcome: Outcome, title: string, text: string) => (
-    <li>
-      <button
-        type="button"
-        className="group"
-        data-outcome={outcome}
-        aria-pressed={props.picked === outcome}
-        onClick={() => props.onPick(props.picked === outcome ? null : outcome)}
-      >
-        <span className="big">{count(groups[outcome])}</span>
-        <strong>{title}</strong>
-        <span className="muted">{text}</span>
-      </button>
-    </li>
-  );
-
-  return (
-    <ul className="groups">
-      {group("won", "got the seat", aboutTheWinner(lanes, payments))}
-      {group(
-        "waited",
-        "stood in line and lost",
-        over && groups.waited === 0
-          ? "Nobody had to wait for a turn this time."
-          : `They asked while the seat was still free and waited for their turn${over ? `, up to ${millis(longestLine(lanes))}` : ""}. When it came, the seat was gone.`,
-      )}
-      {group(
-        "late",
-        "found it taken",
-        over && groups.late === 0
-          ? "Nobody came after the seat was gone."
-          : "The seat was gone before their request was read. They got their answer after one look, without waiting in line.",
-      )}
-      {groups.failed > 0 &&
-        group(
-          "failed",
-          "got no clear answer",
-          "An error or a broken connection. They may ask again with the same key and nothing is bought twice.",
-        )}
-    </ul>
-  );
-}
-
-function aboutTheWinner(lanes: Lane[], payments: Run["payments"] | null): string {
-  const winner = lanes.find((lane) => lane.outcome === "won");
-  if (!winner) {
-    return payments
-      ? "Nobody was served. That is a fault, but not a double sale."
-      : "Only the first in line can get it.";
-  }
-  const first = `Buyer ${winner.shot.buyer + 1} was first in line.`;
-  if (!payments) return first;
-  const paid = payments.filter((payment) => payment.status === 201).length;
-  return `${first} They tried to pay ${plural(payments.length, "time")} at once and were charged ${paid === 1 ? "once" : plural(paid, "time")}.`;
-}
-
 function Ruling({ run }: { run: Run }) {
-  if (!run.verdict) return <p className="ruling muted">The auditor is still checking.</p>;
+  if (!run.verdict) {
+    return (
+      <div className="ruling">
+        <strong>{sold(run.seat?.tickets ?? null)}</strong>
+        <p className="muted">The auditor is still checking.</p>
+      </div>
+    );
+  }
   const { obstacle, newViolations, eventsChecked, requestsRead, secondsAfterTheRace } = run.verdict;
   if (obstacle) {
-    return <p className="ruling">No verdict: the auditor says {obstacle}.</p>;
+    return (
+      <div className="ruling">
+        <strong>No verdict.</strong>
+        <p>The auditor says {obstacle}.</p>
+      </div>
+    );
   }
   if (newViolations > 0) {
     return (
-      <p className="ruling" data-broken="true">
-        <strong>The auditor found {plural(newViolations, "violation")}.</strong> The evidence is
-        frozen and a report is being written.
-      </p>
+      <div className="ruling" data-broken="true">
+        <strong>The auditor found {plural(newViolations, "violation")}.</strong>
+        <p>The evidence is frozen and a report is being written.</p>
+      </div>
     );
   }
   return (
-    <p className="ruling">
-      <strong>{sold(run.seat?.tickets ?? null)}</strong> The auditor, a separate program with its
-      own copy of the rules, read {plural(requestsRead, "answer")} and{" "}
-      {plural(eventsChecked, "change")} of seats within {secondsAfterTheRace.toFixed(1)} s of the
-      race and found nothing wrong.
-    </p>
+    <div className="ruling">
+      <strong>{sold(run.seat?.tickets ?? null)}</strong>
+      <p>
+        The auditor is a separate program with its own copy of the rules. Within{" "}
+        {secondsAfterTheRace.toFixed(1)} s it read {plural(requestsRead, "answer")} and{" "}
+        {plural(eventsChecked, "change")} of seats and found nothing wrong.
+      </p>
+    </div>
   );
 }
 
@@ -298,4 +268,10 @@ function sold(tickets: number | null): string {
   if (tickets === null) return "Not sold twice.";
   if (tickets === 0) return "Not sold.";
   return tickets === 1 ? "Sold once." : `Sold ${plural(tickets, "time")}.`;
+}
+
+/** The same in the letters that a crowd can stand in. */
+function ending(tickets: number): string[] {
+  if (tickets === 0) return ["NOT", "SOLD"];
+  return ["SOLD", tickets === 1 ? "ONCE" : tickets === 2 ? "TWICE" : `${tickets} TIMES`];
 }

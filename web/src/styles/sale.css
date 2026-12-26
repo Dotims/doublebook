@@ -1,3 +1,49 @@
+@property --hall {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #eef1f8;
+}
+@property --free {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4468e0;
+}
+@property --held {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c98100;
+}
+@property --you {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d3006c;
+}
+@property --on-you {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+@property --sold {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8a91aa;
+}
+@property --lane {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #929cc0;
+}
+
+:root {
+  --hall: light-dark(#fbc9b4, #2b1826);
+  --free: light-dark(#1d3fe0, #5f7bff);
+  --held: light-dark(#8a5a00, #cf8b00);
+  --you: light-dark(#a3004f, #ee4a93);
+  --on-you: light-dark(#ffffff, #10142f);
+  --sold: light-dark(#8a5a63, #8a6473);
+  --lane: light-dark(#8a5a63, #8a6473);
+}
+
 .sale {
   padding-top: clamp(1rem, 0.5rem + 1.5vw, 2rem);
 }
