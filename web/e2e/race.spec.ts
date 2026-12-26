@@ -73,31 +73,32 @@ test("the counters grow with the replay and end with the result", async ({ page 
   }
 });
 
+/** How much of the scale is painted in the frame in which so many buyers have their answer. */
+const paintedAfter = (page: Page, answers: number) =>
+  page.locator(".ended canvas").evaluate(async (canvas: HTMLCanvasElement, answers) => {
+    canvas.scrollIntoView({ block: "center" });
+    const answered = () =>
+      [...document.querySelectorAll(".group .big")].reduce(
+        (sum, counter) => sum + Number(counter.textContent),
+        0,
+      );
+    do await new Promise(requestAnimationFrame);
+    while (answered() < answers);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("No 2d canvas");
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    return data.filter((value, i) => i % 4 === 3 && value > 0).length;
+  }, answers);
+
 test("people reach the scale one by one", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("status").first()).toContainText("The latest race");
   await page.getByRole("button", { name: "Send 200 buyers" }).click();
   await expect(page.getByText(/^Replay/)).toBeVisible();
 
-  const scale = page.locator(".ended canvas");
-  await scale.evaluate((canvas) => canvas.scrollIntoView({ block: "center" }));
-  const painted = () =>
-    scale.evaluate((canvas: HTMLCanvasElement) => {
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("No 2d canvas");
-      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-      return data.filter((value, i) => i % 4 === 3 && value > 0).length;
-    });
-  await expect
-    .poll(async () => {
-      const numbers = await page.locator(".group .big").allTextContents();
-      return numbers.reduce((sum, number) => sum + Number(number), 0);
-    })
-    .toBeGreaterThan(20);
-  const early = await painted();
-
+  const early = await paintedAfter(page, 20);
   await expect(page.getByText(/^Your race/)).toBeVisible();
-  await expect.poll(painted).toBeGreaterThan(early * 1.5);
+  await expect.poll(() => paintedAfter(page, 200)).toBeGreaterThan(early * 1.5);
 });
 
 test("a seat that nobody bought is not called sold", async ({ page }) => {
