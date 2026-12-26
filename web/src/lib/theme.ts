@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const KEY = "doublebook.theme";
 type Theme = "light" | "dark";
@@ -9,6 +9,9 @@ export function useTheme(): [Theme, () => void] {
     const chosen = localStorage.getItem(KEY) as Theme | null;
     return chosen ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   });
+  useEffect(() => {
+    if (theme === localStorage.getItem(KEY)) paintBar();
+  }, [theme]);
   const toggle = () => {
     const next = theme === "dark" ? "light" : "dark";
     localStorage.setItem(KEY, next);
@@ -28,6 +31,14 @@ export function colours<K extends string>(
   return Object.fromEntries(
     names.map((name) => [name, style.getPropertyValue(`--${name}`)]),
   ) as Record<K, string>;
+}
+
+/** The bar of a phone's browser follows the system by itself, but not a visitor. */
+function paintBar() {
+  const { ground } = colours(document.documentElement, ["ground"]);
+  for (const bar of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    bar.content = ground;
+  }
 }
 
 /** Whether the floor is dark, whoever has decided that. */
