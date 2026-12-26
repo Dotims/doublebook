@@ -30,6 +30,12 @@ export function colours<K extends string>(
   ) as Record<K, string>;
 }
 
+/** Whether the floor is dark, whoever has decided that. */
+export function isDark(element: Element): boolean {
+  const [red] = colours(element, ["ground"]).ground.match(/[\d.]+/g) ?? ["255"];
+  return Number(red) < 128;
+}
+
 /** Calls back when the colours may have changed. */
 export function onThemeChange(changed: () => void): () => void {
   const system = matchMedia("(prefers-color-scheme: dark)");
