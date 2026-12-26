@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Arrivals, type Plan } from "./arrivals";
+import { columns } from "./columns";
+import { random } from "./formation";
 
 /** 100 people, one every 10 ms. The first one gets the seat. */
 const room = (width: number): Plan => ({
@@ -70,6 +72,31 @@ describe("people who come in", () => {
 
     run(smaller, 3, Number.POSITIVE_INFINITY);
     expect(inPlace(smaller)).toBe(100);
+  });
+
+  it("all reach their places in long columns, and then nothing moves any more", () => {
+    const [size, width, rand] = [8, 400, random(7)];
+    const moments = Array.from({ length: 150 }, () => 1000 * rand());
+    const row = { x: 0, y: 0, width, height: 400 };
+    const spots = columns(
+      moments.map((at) => at / 1000),
+      width,
+      size,
+    );
+    const guests = spots.map(({ x, y }, i) => ({
+      x,
+      y: row.height + y,
+      at: moments[i],
+      row: 0,
+      won: false,
+    }));
+    const people = new Arrivals({ width, height: 400, rows: [row], guests, size }, 40);
+
+    for (let t = 0; t < 1000; t += 1000 / 180) people.step(1 / 60, t);
+    run(people, 3, Number.POSITIVE_INFINITY);
+
+    expect(inPlace(people)).toBe(150);
+    expect(people.step(1 / 60, Number.POSITIVE_INFINITY)).toBe(false);
   });
 
   it("stand in place at once if nothing may move", () => {

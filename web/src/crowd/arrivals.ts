@@ -61,7 +61,8 @@ export class Arrivals {
     this.shown += (seconds / ENTRANCE) * this.last;
     this.letIn(Number.isFinite(now) ? now : this.shown);
     const { guests, size } = this.plan;
-    const moving = walk(this.walkers, seconds, size);
+    // Whoever goes further down a column came earlier and walks faster. A push would mix them up.
+    const moving = walk(this.walkers, seconds, size, false);
     this.walkers.forEach((who, i) => {
       who.head = who.face;
       const there = Math.hypot(who.goal.x - who.x, who.goal.y - who.y) < size;

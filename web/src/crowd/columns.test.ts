@@ -10,6 +10,12 @@ describe("columns of people", () => {
     expect(later.y).toBe(first.y);
   });
 
+  it("have the first one at the bottom, whatever the order of the list", () => {
+    const [late, early] = columns([0.52, 0.5], 400, 10);
+    expect(late.x).toBe(early.x);
+    expect(late.y).toBeLessThan(early.y);
+  });
+
   it("stay within the width, also at the very end", () => {
     for (const { x } of columns([0, 0.01, 0.99, 1], 300, 12)) {
       expect(x).toBeGreaterThan(0);

@@ -50,8 +50,12 @@ export function turned(from: number, to: number): number {
 /** Math.hypot is many times slower, and this runs for everybody in every frame. */
 const length = (x: number, y: number) => Math.sqrt(x * x + y * y);
 
-/** Everybody goes a bit closer to the goal. True while somebody is on the way. */
-export function walk(walkers: Walker[], seconds: number, size: number): boolean {
+/**
+ * Everybody goes a bit closer to the goal. True while somebody is on the way.
+ *
+ * @param crowded false if the ways do not cross, so nobody has to be pushed aside
+ */
+export function walk(walkers: Walker[], seconds: number, size: number, crowded = true): boolean {
   const steer = 1 - Math.exp(-seconds * 7);
   const turn = 1 - Math.exp(-seconds * 9);
   let moving = false;
@@ -70,7 +74,7 @@ export function walk(walkers: Walker[], seconds: number, size: number): boolean 
     who.face += turned(who.face, way) * turn;
     if (left >= 0.5 || speed > 1 || Math.abs(turned(who.face, way)) > 0.02) moving = true;
   }
-  if (moving) keepApart(walkers, size * ROOM);
+  if (moving && crowded) keepApart(walkers, size * ROOM);
   return moving;
 }
 
