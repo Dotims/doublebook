@@ -42,14 +42,15 @@ for (const path of ["/", "/sale", "/nothing-here"]) {
 test("the house lights stay as the visitor left them", async ({ page }) => {
   await page.goto("/");
   const lights = page.getByRole("button", { name: "House lights" });
-  const floor = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
   const wereUp = (await lights.getAttribute("aria-pressed")) === "true";
+  const floor = wereUp ? "rgb(27, 14, 24)" : "rgb(243, 164, 139)";
+  const seen = async () => {
+    await expect(lights).toHaveAttribute("aria-pressed", String(!wereUp));
+    await expect(page.locator("body")).toHaveCSS("background-color", floor);
+  };
 
   await lights.click();
-  await expect(lights).toHaveAttribute("aria-pressed", String(!wereUp));
-  await expect.poll(floor).toBe(wereUp ? "dark" : "light");
-
+  await seen();
   await page.reload();
-  await expect(lights).toHaveAttribute("aria-pressed", String(!wereUp));
-  expect(await floor()).toBe(wereUp ? "dark" : "light");
+  await seen();
 });

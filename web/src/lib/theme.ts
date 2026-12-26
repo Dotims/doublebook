@@ -12,7 +12,7 @@ export function useTheme(): [Theme, () => void] {
   const toggle = () => {
     const next = theme === "dark" ? "light" : "dark";
     localStorage.setItem(KEY, next);
-    document.documentElement.style.colorScheme = next;
+    document.documentElement.dataset.theme = next;
     setTheme(next);
     window.dispatchEvent(new Event("themechange"));
   };

@@ -64,6 +64,15 @@
   color-scheme: light dark;
 }
 
+/* Set in here, because the build rewrites light-dark(), and then no colour follows a script. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
 /* The house may be dark, but what is on the stage is in the light. */
 .lit {
   color-scheme: light;

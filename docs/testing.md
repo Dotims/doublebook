@@ -44,7 +44,7 @@ Every push to `main` and every pull request goes through [4 jobs](../.github/wor
 | `FaultTest` | One thing breaks for 2.5 seconds while 16 buyers fight over 12 seats: the core, the database or the broker is killed, the connections to the database are cut, silent, lost or slow, the provider is unreachable or silent, or the clock of the database jumps. Afterwards every buyer has an answer, all answers fit together, no purchase is left open and the auditor finds nothing. |
 | `SeatScenariosTest`, `PaymentScenariosTest`, `BotTest`, `VerdictTest` | The kit's own logic against a stub server: an outage is neither a success nor a break, and there is no verdict from an auditor that has not seen everything. |
 | `web/src/**/*.test.ts` | The geometry of the hall and the replay of a race: every seat is found where it is drawn, no seat of an open section lies under a panel, a finger gets at least 24 pixels. |
-| `web/e2e` | The page in a real browser, on a computer and a phone: a race, a purchase, a purchase with the keyboard alone, a request to the provider that hangs, a reload in the middle of a payment, a second visitor who sees a seat change, accessibility rules and contrast in both themes. |
+| `web/e2e` | The page in a real browser, on a computer and a phone: a race, a purchase, a purchase with the keyboard alone, a request to the provider that hangs, a reload in the middle of a payment, a second visitor who sees a seat change, the light switch, accessibility rules and contrast in both themes. |
 
 ## How the attack kit judges
 

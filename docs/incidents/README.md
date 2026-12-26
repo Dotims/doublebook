@@ -17,3 +17,4 @@ No run so far has sold a seat twice in the real core. Every flaw found in merged
 | [0011](0011-sold-once-without-looking.md) | The page called a seat "sold once" without looking whether anybody had bought it. | a drill on the running stack |
 | [0012](0012-sale-stopped-after-lost-connections.md) | When the network dropped the connections to the database without closing them, the sale stopped until a restart. Nothing was sold twice, because nothing was sold at all. | fault test |
 | [0013](0013-clock-set-back-false-alarm.md) | After the clock of the database had been set back, the auditor reported legal takeovers of expired holds as violations. A false alarm that only a test has seen. | fault test |
+| [0014](0014-light-switch-did-nothing.md) | The light switch of the page changed its own label and no colour, because the build had rewritten the colours. | the test of another change |
