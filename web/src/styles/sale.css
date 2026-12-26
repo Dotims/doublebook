@@ -155,6 +155,12 @@
   display: grid;
   grid-template-columns: repeat(2, auto);
   gap: 0.5rem clamp(0.75rem, 6vw, 1.75rem);
+  transition: opacity 320ms ease;
+}
+
+/* A hall that is not known yet is not a hall without seats. */
+.legend[data-known="false"] {
+  opacity: 0;
 }
 
 .legend li {
@@ -230,6 +236,8 @@
   line-height: 1.1;
   white-space: nowrap;
   cursor: zoom-in;
+  /* Until the map knows where it belongs. */
+  visibility: hidden;
 }
 
 .map-section .big {
@@ -520,7 +528,7 @@
 
 .held-buttons {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: 1.3fr 1fr;
   gap: 0.6rem;
 }
 
@@ -737,7 +745,8 @@
   .sale-head,
   .hall {
     --edge: max(var(--gutter), (100cqw - var(--page)) / 2);
-    --side: calc(23rem + 2rem + var(--edge));
+    --panel: clamp(17.25rem, 31cqw - 2rem - var(--gutter), 23rem);
+    --side: calc(var(--panel) + 2rem + var(--edge));
     grid-area: 1 / 1;
   }
 
@@ -763,7 +772,9 @@
     display: flex;
     gap: 1.5rem;
     padding-top: 0.9rem;
-    transition: translate 520ms var(--out);
+    transition:
+      opacity 320ms ease,
+      translate 520ms var(--out);
   }
 
   /* An open section needs the corner. The name is on the panel at the side then. */
@@ -774,12 +785,12 @@
     }
 
     .legend {
-      translate: calc(-23rem - 4rem) 0;
+      translate: calc(-1 * var(--panel) - 4rem) 0;
     }
   }
 
   .aside-name {
-    font-size: 4.5rem;
+    font-size: calc(var(--panel) / 5.1);
     text-wrap: balance;
     transition: opacity 200ms ease;
   }
@@ -888,11 +899,30 @@
 
   .hall[data-open="true"] .outcome {
     margin-bottom: 1rem;
-    font-size: 4rem;
+    font-size: calc(var(--panel) / 5.75);
+  }
+
+  .hall[data-open="true"] .finder {
+    column-gap: calc(var(--panel) / 19);
   }
 
   .hall[data-open="true"] .money {
     margin-top: auto;
+  }
+}
+
+/* Next to an open section, the numbers have no room beside the button there. */
+@media (min-width: 64rem) and (max-width: 72rem) and (pointer: fine) {
+  .sale[data-open="true"] {
+    .sale-name {
+      position: absolute;
+    }
+
+    .legend {
+      padding-top: 4.25rem;
+      translate: none;
+      animation: appear 420ms var(--out);
+    }
   }
 }
 

@@ -20,7 +20,7 @@ interface Run {
   verdict: Of<"verdict"> | null;
 }
 
-type Stage = "empty" | "lining-up" | "racing" | "replay" | "over";
+type Stage = "loading" | "empty" | "lining-up" | "racing" | "replay" | "over";
 
 const NO_RUN: Run = { buyers: 0, shots: [], payments: [], seat: null, verdict: null };
 const NO_LANES: Lane[] = [];
@@ -47,7 +47,7 @@ function add(run: Run, step: RaceStep): Run {
 export function RacePage() {
   const [buyers, setBuyers] = useState(200);
   const [run, setRun] = useState<Run>(NO_RUN);
-  const [stage, setStage] = useState<Stage>("empty");
+  const [stage, setStage] = useState<Stage>("loading");
   const [own, setOwn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** What the people on the floor stand for. */
@@ -64,7 +64,7 @@ export function RacePage() {
         setRun(steps.reduce(add, NO_RUN));
         setStage("over");
       })
-      .catch(() => {});
+      .catch(() => setStage((now) => (now === "loading" ? "empty" : now)));
     return () => {
       visit.abort();
       current.current?.abort();
@@ -128,6 +128,7 @@ export function RacePage() {
   };
 
   const busy = stage === "lining-up" || stage === "racing" || stage === "replay";
+  const known = stage !== "loading" && stage !== "empty";
 
   return (
     <>
@@ -152,7 +153,7 @@ export function RacePage() {
         />
         <p role="status">{problem ?? statusText(stage, own, run.buyers, lanes)}</p>
       </section>
-      {stage !== "empty" && (
+      {known && (
         <section className="wrap race">
           <h2>Where they all ended up</h2>
           <Ended
@@ -178,6 +179,8 @@ export function RacePage() {
 function statusText(stage: Stage, own: boolean, buyers: number, lanes: Lane[]): string {
   const duration = lastAnswer(lanes);
   switch (stage) {
+    case "loading":
+      return "";
     case "empty":
       return "Nobody has raced yet.";
     case "lining-up":

@@ -14,7 +14,7 @@ const PERSON = 0.31;
 const REACH = 0.64;
 const AUDIENCE_SIZE = 24;
 /** In a smaller seat nobody could make out a person, so everything is a mark. In px of the page. */
-const FAR = 11;
+export const FAR = 11;
 /** The columns of a sheet. The audience follows. */
 const [FREE, HELD, CHOSEN, YOU_SIT, FREE_MARK, HELD_MARK, SOLD_MARK, AUDIENCE_FROM] = [
   0, 1, 2, 3, 4, 5, 6, 7,

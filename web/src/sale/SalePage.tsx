@@ -28,8 +28,9 @@ import { type Counts, follow, Seats } from "./seats";
 import { Tickets } from "./Tickets";
 
 const HOLD = "doublebook.hold";
-/** The button that closes a section lies over the map. */
+/** The button that closes a section lies over the map, and so do the numbers below it. */
 const CLOSE_HEIGHT = 64;
+const NUMBERS_HEIGHT = 36;
 /** On a wide screen the name of the concert stands in the corner above the ring. */
 const NAME_HEIGHT = 92;
 
@@ -111,7 +112,8 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
   const [shown, setShown] = useState<{ seat: number } | null>(null);
   const counts = useSyncExternalStore(seats.onStatus, seats.getCounts);
   const live = useSyncExternalStore(seats.onStatus, seats.isLive);
-  const wide = useSyncExternalStore(onWide, isWide);
+  const wide = useMedia("(min-width: 64rem) and (pointer: fine)");
+  const roomy = useMedia("(min-width: 72.01rem)");
   const [panel, setPanel] = useState({ side: 0, height: 0 });
   /** A request for seats whose answer never came. */
   const undecided = useRef<{ seats: string; key: string } | null>(null);
@@ -124,9 +126,9 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
   const covered = useMemo(() => {
     if (!mapOpen) return { top: wide ? NAME_HEIGHT : 0, right: 0, bottom: 0 };
     return wide
-      ? { top: CLOSE_HEIGHT, right: panel.side, bottom: 0 }
+      ? { top: CLOSE_HEIGHT + (roomy ? 0 : NUMBERS_HEIGHT), right: panel.side, bottom: 0 }
       : { top: CLOSE_HEIGHT, right: 0, bottom: panel.height };
-  }, [wide, mapOpen, panel]);
+  }, [wide, roomy, mapOpen, panel]);
 
   /** Shows the latest state of a purchase. When it is over, the hold is history. */
   const settle = useCallback((hold: Hold, latest: Purchase) => {
@@ -350,17 +352,23 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
 const without = (seats: ReadonlySet<number>, gone: number[]): ReadonlySet<number> =>
   new Set([...seats].filter((seat) => !gone.includes(seat)));
 
-/** The same query as in sale.css. A finger needs larger seats, so a tablet gets the phone's map. */
-const wideScreen = matchMedia("(min-width: 64rem) and (pointer: fine)");
-const isWide = () => wideScreen.matches;
-const onWide = (changed: () => void) => {
-  wideScreen.addEventListener("change", changed);
-  return () => wideScreen.removeEventListener("change", changed);
-};
+/** The same queries as in sale.css. A finger needs larger seats, so a tablet gets the phone's map. */
+function useMedia(query: string): boolean {
+  const list = useMemo(() => matchMedia(query), [query]);
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      list.addEventListener("change", changed);
+      return () => list.removeEventListener("change", changed);
+    },
+    [list],
+  );
+  return useSyncExternalStore(subscribe, () => list.matches);
+}
 
 function Legend({ counts }: { counts: Counts }) {
+  const known = counts.free + counts.held + counts.sold > 0;
   return (
-    <ul className="legend">
+    <ul className="legend" data-known={known}>
       <li>
         <SeatIcon state="free" />
         <strong>{count(counts.free)}</strong> free

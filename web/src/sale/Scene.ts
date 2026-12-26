@@ -15,7 +15,8 @@ import {
   within,
   zoom,
 } from "./camera";
-import { FRONT_ROW, type Hall, type Polar, ROW_PITCH, type Wedge } from "./hall";
+import { FRONT_ROW, type Hall, ROW_PITCH, type Wedge } from "./hall";
+import { density, type Look, Rows, stand } from "./Rows";
 import { Stalls } from "./Stalls";
 import type { SeatState, Seats } from "./seats";
 
@@ -42,6 +43,8 @@ const SPARK_MS = 700;
 const MOST_SPARKS = 400;
 /** The light that shows the hall for the first time grows out of the stage. */
 const REVEAL_MS = 900;
+/** After a finger has moved the map, it may move it again. */
+const UNSTEADY_MS = 140;
 /** The light on a seat of the visitor comes, and goes. */
 const LIGHT_MS = 320;
 const DARK_MS = 160;
@@ -55,8 +58,6 @@ const LIGHT = 0.54;
 const LEAST_LIGHT = 11;
 /** How far the floor of an open section is lit beside its seats, in radians. */
 const BESIDE = 0.026;
-
-const density = () => Math.min(3, window.devicePixelRatio || 1);
 
 /** A little too far, and back. */
 const swing = (t: number) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
@@ -79,15 +80,19 @@ export class Scene {
   private steered = false;
   private palette: Record<Colour, string>;
   private stalls: Stalls;
+  private readonly rows: Rows;
   private dark: boolean;
-  private readonly spots: Polar[];
   private readonly sparks = new Map<number, { since: number; state: SeatState }>();
   /** The seats in the light: chosen, held by this visitor, or bought. */
   private readonly lit = new Map<number, { since: number; leaving: boolean }>();
   private readonly sat = new Map<number, number>();
   private own: ReadonlySet<number> = new Set();
   private pointed: number | null = null;
-  private revealed: number | null = null;
+  private revealing: Animation | null = null;
+  /** Until then somebody is moving the map. */
+  private unsteady = 0;
+  /** The last picture was made for a movement, so the next one has to be sharp. */
+  private rough = false;
   private running = 0;
   private last = 0;
   private readonly stopListening: () => void;
@@ -105,8 +110,12 @@ export class Scene {
     this.palette = colours(layers.floor, COLOURS);
     this.dark = isDark(layers.floor);
     this.stalls = new Stalls(this.palette, this.dark);
-    this.spots = Array.from({ length: hall.seats + 1 }, (_, seat) => hall.polar(Math.max(1, seat)));
+    this.rows = new Rows(hall, seats, this.stalls);
     this.stopListening = seats.onChange((changed, first) => this.changed(changed, first));
+  }
+
+  private get look(): Look {
+    return { camera: this.camera, view: this.view };
   }
 
   stop() {
@@ -115,6 +124,8 @@ export class Scene {
   }
 
   resize(width: number, height: number) {
+    this.revealing?.cancel();
+    const first = this.view.width === 0;
     const resting = this.camera === this.target;
     this.view = { ...this.view, width, height };
     this.goal = { ...this.goal, width, height };
@@ -124,13 +135,19 @@ export class Scene {
     }
     this.aim();
     if (resting) this.camera = this.target;
+    this.rows.forget();
     this.drawHall();
+    if (first && this.seats.size > 0) this.reveal();
     this.wake();
   }
 
   cover(covered: Pick<View, "top" | "right" | "bottom">) {
     this.goal = { ...this.goal, ...covered };
-    if (this.steered || (this.running === 0 && this.view.width === 0)) {
+    if (this.view.width === 0) {
+      this.view = this.goal;
+      return;
+    }
+    if (this.steered) {
       // Whoever has moved the map is looking at a seat, and that seat stays where it is.
       this.camera = still(this.camera, this.view, this.goal);
       this.view = this.goal;
@@ -144,8 +161,10 @@ export class Scene {
     this.palette = colours(this.layers.floor, COLOURS);
     this.dark = isDark(this.layers.floor);
     this.stalls = new Stalls(this.palette, this.dark);
+    this.rows.dress(this.stalls);
     this.drawHall();
     this.drawLive(performance.now());
+    this.wake();
   }
 
   mark(chosen: ReadonlySet<number>, own: ReadonlySet<number>) {
@@ -175,6 +194,7 @@ export class Scene {
   }
 
   openSection(wedge: Wedge, seat: number | null, smallest: number) {
+    this.revealing?.cancel();
     this.section = { wedge, seat, smallest };
     this.hovered = null;
     this.steered = false;
@@ -204,7 +224,7 @@ export class Scene {
 
   /** The upper end of a seat and the light around it, when the camera has arrived. */
   above(seat: number): Point {
-    const { x, y } = project(this.spots[seat], this.target, this.goal);
+    const { x, y } = project(this.rows.spots[seat], this.target, this.goal);
     return { x, y: y - Math.max(LEAST_LIGHT, this.target.scale * LIGHT) };
   }
 
@@ -223,8 +243,8 @@ export class Scene {
     this.camera = camera;
     this.target = camera;
     this.steered = true;
+    this.unsteady = performance.now() + UNSTEADY_MS;
     if (this.section) this.section.wedge = this.hall.towards(camera.angle);
-    this.drawHall();
     this.wake();
   }
 
@@ -236,7 +256,7 @@ export class Scene {
     } else if (this.section) {
       const { wedge, seat, smallest } = this.section;
       const front = { angle: (wedge.left + wedge.right) / 2, radius: FRONT_ROW };
-      this.target = closeUp(wedge, seat === null ? front : this.spots[seat], goal, smallest);
+      this.target = closeUp(wedge, seat === null ? front : this.rows.spots[seat], goal, smallest);
     } else {
       this.target = overview(this.hall, goal);
     }
@@ -248,9 +268,10 @@ export class Scene {
   }
 
   private changed(changed: number[], first: boolean) {
-    if (first && !calm()) this.revealed = performance.now();
     if (first || changed.length > MOST_SPARKS) {
-      this.drawSeats();
+      this.rows.forget();
+      this.drawSeats(false);
+      if (first) this.reveal();
       this.wake();
       return;
     }
@@ -258,11 +279,25 @@ export class Scene {
     const now = performance.now();
     for (const seat of changed) {
       context.globalAlpha = this.strengthOf(this.hall.place(seat).section as Wedge);
-      this.drawSeat(context, seat, true);
+      this.rows.change(context, this.look, seat);
       if (this.own.has(seat)) continue;
       this.sparks.set(seat, { since: now, state: this.seats.state(seat) ?? "F" });
     }
     this.wake();
+  }
+
+  /** The seats appear row by row, from the first one to the last. */
+  private reveal() {
+    if (this.view.width === 0 || calm()) return;
+    const { angle, scale } = this.camera;
+    const { x, y } = project({ angle, radius: 0 }, this.camera, this.view);
+    const circle = (radius: number) => ({
+      clipPath: `circle(${radius * scale}px at ${x}px ${y}px)`,
+    });
+    this.revealing = this.layers.seats.animate([circle(FRONT_ROW), circle(this.hall.radius + 1)], {
+      duration: REVEAL_MS,
+      easing: "cubic-bezier(0.33, 1, 0.68, 1)",
+    });
   }
 
   private wake() {
@@ -285,11 +320,13 @@ export class Scene {
     const lighting = this.fade(this.lights, 0, seconds, (wedge) =>
       wedge === (this.section?.wedge ?? this.hovered) ? 1 : 0,
     );
-    if (moving || lighting) this.drawFloor();
-    const revealing = this.revealed !== null;
-    if (moving || fading || revealing) this.drawSeats();
+    const rough = moving || fading || now < this.unsteady;
+    if (rough || lighting) this.drawFloor();
+    if (rough || this.rough) this.drawSeats(rough);
+    this.rough = rough;
     const living = this.drawLive(now);
-    if (moving || fading || lighting || revealing || living) this.wake();
+    const preparing = this.rows.prepare({ camera: this.target, view: this.goal });
+    if (rough || lighting || living || preparing) this.wake();
     this.last = now;
   }
 
@@ -330,7 +367,7 @@ export class Scene {
 
   private drawHall() {
     this.drawFloor();
-    this.drawSeats();
+    this.drawSeats(false);
   }
 
   /** The stage in its light, and the floor under the section that is open. */
@@ -361,42 +398,13 @@ export class Scene {
     context.stroke();
   }
 
-  private drawSeats() {
+  private drawSeats(rough: boolean) {
     this.onMoved(this.camera, this.view, this.opened());
     const context = this.cleared(this.layers.seats);
-    context.save();
-    this.reveal(context);
-    for (const wedge of this.hall.wedges) {
-      context.globalAlpha = this.strengthOf(wedge);
-      const end = wedge.firstSeat + wedge.rows * wedge.cols;
-      for (let seat = wedge.firstSeat; seat < end; seat++) this.drawSeat(context, seat, false);
-    }
+    this.rows.draw(context, this.look, rough, this.strengthOf);
     const opened = this.opened();
     if (opened && this.camera.scale >= NUMBERED) this.drawRowNumbers(context, opened);
-    context.restore();
-  }
-
-  private reveal(context: CanvasRenderingContext2D) {
-    if (this.revealed === null) return;
-    const age = Math.max(0, performance.now() - this.revealed) / REVEAL_MS;
-    if (age >= 1) {
-      this.revealed = null;
-      return;
-    }
-    const { angle, scale } = this.camera;
-    const { x, y } = project({ angle, radius: 0 }, this.camera, this.view);
-    const shown = 1 - (1 - age) ** 2;
-    context.beginPath();
-    context.arc(x, y, (FRONT_ROW + shown * (this.hall.radius - FRONT_ROW)) * scale, 0, 2 * Math.PI);
-    context.clip();
-  }
-
-  private drawSeat(context: CanvasRenderingContext2D, seat: number, clear: boolean) {
-    if (!this.stand(context, seat)) return;
-    const { scale } = this.camera;
-    if (clear) context.clearRect(-0.43 * scale, -0.6 * scale, 0.86 * scale, 1.08 * scale);
-    const state = this.seats.state(seat) ?? "F";
-    this.stalls.draw(context, state, seat, scale, density());
+    context.globalAlpha = 1;
   }
 
   private drawRowNumbers(context: CanvasRenderingContext2D, wedge: Wedge) {
@@ -437,6 +445,7 @@ export class Scene {
   /** The seats of the visitor stand in a light of their own, neighbours in one. */
   private drawMine(context: CanvasRenderingContext2D, now: number): boolean {
     const { scale } = this.camera;
+    const { spots } = this.rows;
     const reach = Math.max(LEAST_LIGHT, scale * LIGHT);
     let changing = false;
     const lit = [...this.lit]
@@ -446,9 +455,7 @@ export class Scene {
         if (age < 1) changing = true;
         else if (leaving) this.lit.delete(seat);
         const grown = leaving ? 1 - Math.min(1, age) : age < 1 ? swing(age) : 1;
-        return grown > 0
-          ? [{ seat, grown, at: project(this.spots[seat], this.camera, this.view) }]
-          : [];
+        return grown > 0 ? [{ seat, grown, at: project(spots[seat], this.camera, this.view) }] : [];
       });
     for (const [colour, wider] of [
       [this.palette["you-ring"], 3],
@@ -461,8 +468,7 @@ export class Scene {
         context.arc(at.x, at.y, reach * grown + wider, 0, 2 * Math.PI);
         context.fill();
         const next = lit[i + 1];
-        if (next?.seat !== seat + 1 || this.spots[seat].radius !== this.spots[next.seat].radius)
-          return;
+        if (next?.seat !== seat + 1 || spots[seat].radius !== spots[next.seat].radius) return;
         context.lineWidth = 2 * (reach * Math.min(grown, next.grown) + wider);
         context.beginPath();
         context.moveTo(at.x, at.y);
@@ -498,20 +504,8 @@ export class Scene {
     context.globalAlpha = 1;
   }
 
-  /** Moves the origin to a seat and turns it towards the stage. False if it is out of sight. */
-  private stand(context: CanvasRenderingContext2D, seat: number): boolean {
-    const at = project(this.spots[seat], this.camera, this.view);
-    const margin = this.camera.scale * 2;
-    const inSight =
-      at.x > -margin &&
-      at.y > -margin &&
-      at.x < this.view.width + margin &&
-      at.y < this.view.height + margin;
-    if (!inSight) return false;
-    const [cos, sin, d] = [Math.cos(at.turn), Math.sin(at.turn), density()];
-    context.setTransform(cos * d, sin * d, -sin * d, cos * d, at.x * d, at.y * d);
-    return true;
-  }
+  private readonly stand = (context: CanvasRenderingContext2D, seat: number) =>
+    stand(context, this.rows.spots[seat], this.look);
 
   private circle(context: CanvasRenderingContext2D, radius: number, width: number, colour: string) {
     context.strokeStyle = colour;
