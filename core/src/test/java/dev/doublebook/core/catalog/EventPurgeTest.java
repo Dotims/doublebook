@@ -129,7 +129,7 @@ class EventPurgeTest extends IntegrationTest {
 
     assertThat(catalog.hasOpenSale()).isTrue();
     assertThat(catalog.events()).hasSize(sales + 1);
-    assertThat(catalog.events().getFirst().name()).isEqualTo("Demo concert");
+    assertThat(catalog.events().getFirst().name()).isEqualTo("The Quiet Engines");
   }
 
   /** Has at least 1 row in every table that belongs to an event. */

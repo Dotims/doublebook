@@ -27,7 +27,7 @@ class DemoSale {
       // 2 instances of the core must not open 2 sales.
       jdbc.sql("SELECT pg_advisory_xact_lock(:id)").param("id", LOCK_ID).query().listOfRows();
       if (!catalog.hasOpenSale()) {
-        catalog.createEvent("Demo concert", Catalog.Layout.full(5, 25, 40), 120, 9000);
+        catalog.createEvent("The Quiet Engines", Catalog.Layout.full(5, 25, 40), 120, 9000);
       }
     });
   }
