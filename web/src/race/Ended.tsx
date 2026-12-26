@@ -27,7 +27,7 @@ import { widthInMs } from "./replay";
 type Payment = Extract<RaceStep, { type: "checkout" }>["data"];
 
 const OUTCOMES: Outcome[] = ["won", "waited", "late", "failed"];
-const PX_PER_TICK = 96;
+const PX_PER_TICK = 84;
 /** Half of the widest label on the scale. */
 const HALF_TICK = 32;
 /** Half of the shoulders in px, and the longest column. */

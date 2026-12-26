@@ -6,7 +6,8 @@ const panel = (page: Page) => page.getByRole("region", { name: "Your seats" });
 async function findSeats(page: Page, count: string) {
   await page.goto("/sale");
   await expect(page.getByText("This map is live.")).toBeVisible();
-  await page.getByLabel("Seats together").selectOption(count);
+  const size = page.getByRole("group", { name: "Seats together" });
+  await size.getByRole("radio", { name: count }).check();
   await page.getByRole("button", { name: /^Find/ }).click();
   await expect(panel(page).getByRole("listitem")).toHaveCount(Number(count));
 }
@@ -39,7 +40,7 @@ async function payOneSeat(page: Page, provider: string) {
 const money = (page: Page) => page.getByRole("list", { name: "What happened to the money" });
 
 test("a request that hangs does not keep the visitor waiting", async ({ page }) => {
-  await payOneSeat(page, "takes the money and lets the first request hang");
+  await payOneSeat(page, "takes the money and hangs");
   await expect(panel(page).getByText("This seat is yours.")).toBeVisible({ timeout: 2500 });
   await expect(money(page)).toContainText("Provider's notice: took €");
   await expect(money(page)).toContainText("Answer to request 2: took €");
@@ -114,6 +115,31 @@ test("the payment passes the accessibility rules in both themes", async ({ page 
   expect(await problems()).toEqual([]);
 });
 
+test("whatever the provider can do is readable in full", async ({ page }) => {
+  await findSeats(page, "1");
+  await page.getByRole("button", { name: "Hold 1 seat" }).click();
+  const provider = page.getByLabel("The payment provider");
+  await expect(provider).toBeVisible();
+  for (const width of [1100, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const cut = await provider.evaluate((select: HTMLSelectElement) =>
+      [...select.options]
+        .filter((option) => {
+          const free = select.cloneNode() as HTMLSelectElement;
+          free.append(option.cloneNode(true));
+          free.style.cssText = "position: absolute; width: max-content; max-width: none";
+          select.after(free);
+          const needed = free.offsetWidth;
+          free.remove();
+          return needed > select.offsetWidth;
+        })
+        .map((option) => option.text),
+    );
+    expect(cut, `at ${width} px`).toEqual([]);
+  }
+  await page.getByRole("button", { name: "Let it go" }).click();
+});
+
 /** Walks to a seat such as "A row 3 seat 18". The arrow keys start at the best seat of the hall. */
 async function pointAt(page: Page, seat: string) {
   const [, row, col] = seat.match(/^A row (\d+) seat (\d+)/) ?? [];
@@ -181,7 +207,7 @@ test("nothing has the focus before the visitor asks for it", async ({ page }) =>
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
 });
 
-test("every colour of the map stands out from the background in both themes", async ({ page }) => {
+test("every seat stands out from the floor in both themes", async ({ page }) => {
   await page.goto("/sale");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
@@ -194,17 +220,73 @@ test("every colour of the map stands out from the background in both themes", as
         });
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
-      const against = (name: string) => {
-        const [a, b] = [luminance(name), luminance("--ground")];
+      const between = (name: string, floor: string) => {
+        const [a, b] = [luminance(name), luminance(floor)];
         return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       };
-      return {
-        seats: ["--free", "--held", "--sold", "--you"].map(against),
-        rowNumbers: against("--muted"),
-      };
+      // The floor of a section is painted while it is open. A held seat has an outline in ink.
+      return ["--ground", "--paint"].map((floor) => ({
+        seats: ["--free", "--ink", "--sold", "--you-ring"].map((name) => between(name, floor)),
+        rowNumbers: between("--muted", floor),
+      }));
     });
-    for (const seat of contrast.seats) expect(seat).toBeGreaterThanOrEqual(3);
-    expect(contrast.rowNumbers).toBeGreaterThanOrEqual(4.5);
+    for (const { seats, rowNumbers } of contrast) {
+      for (const seat of seats) expect(seat).toBeGreaterThanOrEqual(3);
+      expect(rowNumbers).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
+test("the name of a seat does not stay behind when a section opens", async ({ page, isMobile }) => {
+  test.skip(isMobile, "A finger does not rest on the map.");
+  await page.goto("/sale");
+  await expect(page.getByText("This map is live.")).toBeVisible();
+  const tip = page.locator(".map-tip");
+  const name = async () => ((await tip.isVisible()) ? tip.innerText() : "");
+  const map = await page.getByRole("application").boundingBox();
+  if (!map) throw new Error("Not on the page");
+  const mouse = { x: Math.round(map.x + map.width * 0.45), y: 0 };
+  // Down from the top of the map, to the first seat there.
+  for (mouse.y = Math.round(map.y); !(await tip.isVisible()); mouse.y += 4) {
+    expect(mouse.y).toBeLessThan(map.y + map.height / 2);
+    await page.mouse.move(mouse.x, mouse.y);
+  }
+  mouse.y -= 4;
+  const before = await name();
+
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "Show the whole hall" })).toBeVisible();
+  await page.waitForTimeout(1200);
+  const after = await name();
+  expect(after).not.toBe(before);
+  if (after) {
+    const box = await tip.boundingBox();
+    if (!box) throw new Error("Not on the page");
+    expect(Math.abs(box.x + box.width / 2 - mouse.x)).toBeLessThan(30);
+    expect(Math.abs(box.y + box.height - mouse.y)).toBeLessThan(50);
+  }
+  await page.mouse.move(mouse.x + 1, mouse.y);
+  await page.mouse.move(mouse.x, mouse.y);
+  expect(await name()).toBe(after);
+});
+
+test("the numbers leave room for the button beside an open section", async ({ page, isMobile }) => {
+  test.skip(isMobile, "On a phone an open section covers the numbers.");
+  await page.setViewportSize({ width: 1100, height: 688 });
+  await page.goto("/sale");
+  await page.getByRole("button", { name: "Open section B, €150 a seat" }).click();
+  await page.waitForTimeout(800);
+
+  const button = await page.getByRole("button", { name: "Show the whole hall" }).boundingBox();
+  const numbers = await page.locator(".legend li").all();
+  expect(numbers).toHaveLength(4);
+  for (const number of numbers) {
+    const box = await number.boundingBox();
+    if (!box || !button) throw new Error("Not on the page");
+    const beside = box.x >= button.x + button.width || button.x >= box.x + box.width;
+    const below = box.y >= button.y + button.height || button.y >= box.y + box.height;
+    expect(beside || below).toBe(true);
   }
 });
 

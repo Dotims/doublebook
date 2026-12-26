@@ -35,7 +35,7 @@ test("a race ends with one winner and a verdict", async ({ page }) => {
 
   await expect(page.getByText(/^Replay, .* times slower/)).toBeVisible();
   await expect(page.getByText(/^Your race: 150 buyers, one seat/)).toBeVisible();
-  await expect(page.getByRole("button", { name: /^1 ?got the seat/ })).toBeVisible();
+  await expect(page.locator(".group", { hasText: "got the seat" }).locator(".big")).toHaveText("1");
   await expect(
     page.getByText("They tried to pay 3 times at once and were charged once"),
   ).toBeVisible();
@@ -71,6 +71,33 @@ test("the counters grow with the replay and end with the result", async ({ page 
       `${rows}`,
     );
   }
+});
+
+test("people reach the scale one by one", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("status").first()).toContainText("The latest race");
+  await page.getByRole("button", { name: "Send 200 buyers" }).click();
+  await expect(page.getByText(/^Replay/)).toBeVisible();
+
+  const scale = page.locator(".ended canvas");
+  await scale.evaluate((canvas) => canvas.scrollIntoView({ block: "center" }));
+  const painted = () =>
+    scale.evaluate((canvas: HTMLCanvasElement) => {
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("No 2d canvas");
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      return data.filter((value, i) => i % 4 === 3 && value > 0).length;
+    });
+  await expect
+    .poll(async () => {
+      const numbers = await page.locator(".group .big").allTextContents();
+      return numbers.reduce((sum, number) => sum + Number(number), 0);
+    })
+    .toBeGreaterThan(20);
+  const early = await painted();
+
+  await expect(page.getByText(/^Your race/)).toBeVisible();
+  await expect.poll(painted).toBeGreaterThan(early * 1.5);
 });
 
 test("a seat that nobody bought is not called sold", async ({ page }) => {

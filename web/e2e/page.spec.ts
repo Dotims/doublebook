@@ -21,12 +21,32 @@ for (const path of ["/", "/sale", "/nothing-here"]) {
       const missingPage = path === "/nothing-here" && message.text().includes("404");
       if (message.type() === "error" && !missingPage) problems.push(message.text());
     });
+    const overflow = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
     await page.goto(path);
     await page.waitForTimeout(1000);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
+    expect(await overflow()).toBeLessThanOrEqual(0);
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.waitForTimeout(300);
+    expect(await overflow()).toBeLessThanOrEqual(0);
     expect(problems).toEqual([]);
-    expect(overflow).toBeLessThanOrEqual(0);
   });
 }
+
+test("the house lights stay as the visitor left them", async ({ page }) => {
+  await page.goto("/");
+  const lights = page.getByRole("button", { name: "House lights" });
+  const floor = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  const wereUp = (await lights.getAttribute("aria-pressed")) === "true";
+
+  await lights.click();
+  await expect(lights).toHaveAttribute("aria-pressed", String(!wereUp));
+  await expect.poll(floor).toBe(wereUp ? "dark" : "light");
+
+  await page.reload();
+  await expect(lights).toHaveAttribute("aria-pressed", String(!wereUp));
+  expect(await floor()).toBe(wereUp ? "dark" : "light");
+});
