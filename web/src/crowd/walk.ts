@@ -52,7 +52,8 @@ const length = (x: number, y: number) => Math.sqrt(x * x + y * y);
 
 /** True while somebody is on the way. If the ways do not cross, nobody has to be pushed aside. */
 export function walk(walkers: Walker[], seconds: number, size: number, crowded = true): boolean {
-  const steer = 1 - Math.exp(-seconds * 7);
+  // In a crowd a step too far looks right. On the scale it would lead over the line.
+  const steer = 1 - Math.exp(-seconds * (crowded ? 7 : 20));
   const turn = 1 - Math.exp(-seconds * 9);
   let moving = false;
   for (const who of walkers) {

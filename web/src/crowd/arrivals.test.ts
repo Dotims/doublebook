@@ -99,6 +99,17 @@ describe("people who come in", () => {
     expect(people.step(1 / 60, Number.POSITIVE_INFINITY)).toBe(false);
   });
 
+  it.each([60, 20])("never step over the line at %d pictures a second", (rate) => {
+    const people = new Arrivals({ ...room(1000), size: 8 }, 40);
+    let over = 0;
+    for (let t = 0; t < 3; t += 1 / rate) {
+      people.step(1 / rate, Number.POSITIVE_INFINITY);
+      over = Math.max(over, ...people.walkers.map(({ y, goal }) => y - goal.y));
+    }
+    expect(inPlace(people)).toBe(100);
+    expect(over).toBeLessThan(1);
+  });
+
   it("stand in place at once if nothing may move", () => {
     const people = new Arrivals(room(1000), 40);
     people.settle(Number.POSITIVE_INFINITY);
