@@ -3,11 +3,11 @@ import {
   approach,
   type Camera,
   closeUp,
-  frontOf,
   overview,
   type Point,
   pan,
   project,
+  stageOf,
   still,
   uncover,
   unproject,
@@ -242,7 +242,7 @@ export class Scene {
 
   wedgeAt(point: Point): Wedge | undefined {
     const { angle, radius } = unproject(point, this.camera, this.view);
-    const front = FRONT_ROW - frontOf(this.camera.scale) / this.camera.scale;
+    const front = stageOf(this.camera.scale) / this.camera.scale;
     if (radius < front || radius > this.hall.radius + 4) return undefined;
     return this.hall.towards(angle);
   }
@@ -398,7 +398,7 @@ export class Scene {
     context.globalAlpha = 1;
     context.fillStyle = this.palette.pool;
     context.beginPath();
-    context.arc(x, y, FRONT_ROW * scale - frontOf(scale), 0, 2 * Math.PI);
+    context.arc(x, y, stageOf(scale), 0, 2 * Math.PI);
     context.fill();
     if (this.dark) return;
     context.strokeStyle = this.palette.rim;

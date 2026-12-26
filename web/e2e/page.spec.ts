@@ -29,6 +29,9 @@ for (const path of ["/", "/sale", "/nothing-here"]) {
     await page.waitForTimeout(1000);
     expect(await overflow()).toBeLessThanOrEqual(0);
 
+    // A screenshot of the whole page makes the window a few pixels wide for a moment.
+    await page.setViewportSize({ width: 16, height: 640 });
+    await page.waitForTimeout(300);
     await page.setViewportSize({ width: 320, height: 640 });
     await page.waitForTimeout(300);
     expect(await overflow()).toBeLessThanOrEqual(0);

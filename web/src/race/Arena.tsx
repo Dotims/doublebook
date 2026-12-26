@@ -26,7 +26,7 @@ export function Arena({ crowd, label }: Props) {
       const [zone, text, lamp] = [area, letters, light].map((ref) =>
         ref.current?.getBoundingClientRect(),
       );
-      if (!zone || !text || !lamp || all.width === 0) return;
+      if (!zone || !text || !lamp || text.width === 0) return;
       const radius = Math.min(lamp.width, lamp.height) / 2;
       people.layout({
         width: all.width,

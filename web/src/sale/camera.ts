@@ -30,6 +30,9 @@ const BACK = 14;
 /** Px between the stage and the first row, where the names of the sections are. */
 export const frontOf = (scale: number) => Math.min(84, Math.max(50, scale * 11));
 
+/** The radius of the stage in px. */
+export const stageOf = (scale: number) => Math.max(0, FRONT_ROW * scale - frontOf(scale));
+
 const middle = (view: View): Point => ({
   x: (view.width - view.right) / 2,
   y: (view.height - view.bottom + view.top) / 2,
@@ -59,7 +62,7 @@ export function overview(hall: Hall, view: View): Camera {
   const gutter = Math.min(56, Math.max(16, view.width * 0.034));
   const width = Math.min(1600, view.width - 2 * gutter);
   const height = view.height - view.top;
-  const scale = Math.min(width / (2 * hall.radius), height / (hall.radius + 0.5));
+  const scale = Math.max(0.1, Math.min(width / (2 * hall.radius), height / (hall.radius + 0.5)));
   return { angle: Math.PI / 2, radius: (view.height - middle(view).y) / scale, scale };
 }
 

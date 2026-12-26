@@ -3,16 +3,16 @@ import {
   approach,
   type Camera,
   closeUp,
-  frontOf,
   overview,
   pan,
   project,
+  stageOf,
   still,
   uncover,
   unproject,
   type View,
 } from "./camera";
-import { FRONT_ROW, Hall, ROW_PITCH } from "./hall";
+import { Hall, ROW_PITCH } from "./hall";
 
 const hall = new Hall(
   ["A", "B", "C", "D", "E"].map((name, i) => ({
@@ -67,6 +67,13 @@ describe("the camera", () => {
     expect(stage.y).toBeCloseTo(desktop.height);
   });
 
+  it("keeps a hall even in a window of a few pixels", () => {
+    const camera = overview(hall, { ...phone, width: 16 });
+
+    expect(camera.scale).toBeGreaterThan(0);
+    expect(stageOf(camera.scale)).toBe(0);
+  });
+
   it("turns the chosen section so that its rows are level", () => {
     const wedge = hall.wedges[0];
     const camera = closeUp(wedge, hall.polar(3001), desktop, 14);
@@ -103,7 +110,7 @@ describe("the camera", () => {
     for (const wedge of hall.wedges) {
       const front = closeUp(wedge, hall.polar(wedge.firstSeat + 20), phone, FINGER);
       const { angle } = hall.polar(wedge.firstSeat + 20);
-      const edge = FRONT_ROW - frontOf(front.scale) / front.scale;
+      const edge = stageOf(front.scale) / front.scale;
       const stage = project({ angle, radius: edge }, front, phone);
       expect(stage.y).toBeGreaterThan(phone.height - phone.bottom - 30);
       expect(stage.y).toBeLessThan(phone.height - phone.bottom);
