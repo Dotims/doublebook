@@ -303,6 +303,6 @@ tbody th {
     /* biome-ignore lint/complexity/noImportantStyles: it has to win over every animation */
     animation-delay: 0ms !important;
     /* biome-ignore lint/complexity/noImportantStyles: it has to win over every transition */
-    transition-duration: 1ms !important;
+    transition: none !important;
   }
 }

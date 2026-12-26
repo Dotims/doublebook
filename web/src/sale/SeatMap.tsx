@@ -1,7 +1,14 @@
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { money } from "../lib/format";
 import { onThemeChange } from "../lib/theme";
-import { frontOf, type Point, project, type View } from "./camera";
+import { type Camera, frontOf, type Point, project, type View } from "./camera";
 import { FRONT_ROW, type Hall, type Wedge } from "./hall";
 import { seatName } from "./names";
 import { Scene } from "./Scene";
@@ -21,6 +28,11 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowUp: [0, 1],
   ArrowDown: [0, -1],
 };
+
+interface Cursor {
+  seat: number;
+  by: "mouse" | "keys";
+}
 
 interface Props {
   hall: Hall;
@@ -46,33 +58,40 @@ export function SeatMap(props: Props) {
   const labels = useRef(new Map<string, HTMLButtonElement>());
   const tip = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
-  const [cursor, setCursor] = useState<{ seat: number; by: "mouse" | "keys" } | null>(null);
+  /** Where the mouse rests on the map. The keys take over until it moves again. */
+  const mouse = useRef<Point | null>(null);
+  const [cursor, setCursor] = useState<Cursor | null>(null);
+
+  /** While the seats move, none of them is the one under the mouse. */
+  const lookUnderMouse = () => {
+    const { current } = scene;
+    const seat = mouse.current && !current?.moving ? current?.seatAt(mouse.current) : null;
+    setCursor((now) => {
+      if (now?.by === "mouse" && now.seat === seat) return now;
+      return typeof seat === "number" ? { seat, by: "mouse" } : null;
+    });
+  };
+
+  const placeTip = () => {
+    if (!cursor || !tip.current || !scene.current) return;
+    const at = scene.current.above(cursor.seat, tip.current.offsetWidth);
+    tip.current.style.transform = `translate(${at.x}px, ${at.y}px)`;
+  };
+
+  const onMoved = (camera: Camera, view: View, opened: Wedge | null) => {
+    placeSections(labels.current, hall, camera, view, opened);
+    placeTip();
+    if (mouse.current) lookUnderMouse();
+  };
+  const onMovedRef = useRef(onMoved);
+  onMovedRef.current = onMoved;
 
   useEffect(() => {
     const [box, floor] = [frame.current, floorLayer.current];
     const [seatCanvas, live] = [seatLayer.current, liveLayer.current];
     if (!box || !floor || !seatCanvas || !live) return;
     const layers = { floor, seats: seatCanvas, live };
-    const created = new Scene(hall, seats, layers, (camera, view, opened) => {
-      const radius = FRONT_ROW - frontOf(camera.scale) / 2 / camera.scale;
-      const room = (view.width - view.right) / 2 - HALF_LABEL;
-      for (const wedge of hall.wedges) {
-        const label = labels.current.get(wedge.name);
-        if (!label) continue;
-        let angle = (wedge.left + wedge.right) / 2;
-        if (opened === wedge) {
-          const turn = room / (camera.scale * radius);
-          angle = Math.min(camera.angle + turn, Math.max(camera.angle - turn, angle));
-        }
-        const at = project({ angle, radius }, camera, view);
-        const cut =
-          at.x < HALF_LABEL ||
-          at.x > view.width - view.right - HALF_LABEL ||
-          at.y > view.height - view.bottom - HALF_LABEL_HEIGHT;
-        label.style.visibility = opened && cut ? "hidden" : "visible";
-        label.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`;
-      }
-    });
+    const created = new Scene(hall, seats, layers, (...now) => onMovedRef.current(...now));
     scene.current = created;
     const measure = new ResizeObserver(([entry]) => {
       created.resize(entry.contentRect.width, entry.contentRect.height);
@@ -92,12 +111,10 @@ export function SeatMap(props: Props) {
 
   useEffect(() => scene.current?.mark(chosen, own), [chosen, own]);
 
-  useEffect(() => {
-    scene.current?.point(cursor?.seat ?? null);
-    if (!cursor || !tip.current || !scene.current) return;
-    const at = scene.current.above(cursor.seat);
-    tip.current.style.transform = `translate(${at.x}px, ${at.y}px)`;
-  }, [cursor]);
+  useEffect(() => scene.current?.point(cursor?.seat ?? null), [cursor]);
+
+  // After every render, because the name of a seat can also change under the mouse.
+  useLayoutEffect(placeTip);
 
   const zoomIn = (wedge: Wedge, seat: number | null, smallest: number) => {
     // "Back" closes the section first, which is what the gesture means on a phone.
@@ -128,12 +145,13 @@ export function SeatMap(props: Props) {
 
   const gestures = useGestures({
     onHover: (at) => {
-      const seat = at && scene.current?.seatAt(at);
-      setCursor(seat ? { seat, by: "mouse" } : null);
+      mouse.current = at;
+      lookUnderMouse();
       scene.current?.hover((!open && at && scene.current.wedgeAt(at)) || null);
     },
     onDrag: (dx, dy) => {
       if (!open) return;
+      mouse.current = null;
       setCursor(null);
       scene.current?.drag(dx, dy);
     },
@@ -162,6 +180,7 @@ export function SeatMap(props: Props) {
     const arrow = ARROWS[event.key];
     if (!arrow) return;
     event.preventDefault();
+    mouse.current = null;
     const [best] = [...hall.wedges].sort((a, b) => b.priceCents - a.priceCents);
     const seat = cursor
       ? hall.step(cursor.seat, ...arrow)
@@ -220,6 +239,34 @@ export function SeatMap(props: Props) {
       </p>
     </div>
   );
+}
+
+/** The letter of a section stands in front of its first row, wherever the camera is. */
+function placeSections(
+  labels: ReadonlyMap<string, HTMLElement>,
+  hall: Hall,
+  camera: Camera,
+  view: View,
+  opened: Wedge | null,
+) {
+  const radius = FRONT_ROW - frontOf(camera.scale) / 2 / camera.scale;
+  const room = (view.width - view.right) / 2 - HALF_LABEL;
+  for (const wedge of hall.wedges) {
+    const label = labels.get(wedge.name);
+    if (!label) continue;
+    let angle = (wedge.left + wedge.right) / 2;
+    if (opened === wedge) {
+      const turn = room / (camera.scale * radius);
+      angle = Math.min(camera.angle + turn, Math.max(camera.angle - turn, angle));
+    }
+    const at = project({ angle, radius }, camera, view);
+    const cut =
+      at.x < HALF_LABEL ||
+      at.x > view.width - view.right - HALF_LABEL ||
+      at.y > view.height - view.bottom - HALF_LABEL_HEIGHT;
+    label.style.visibility = opened && cut ? "hidden" : "visible";
+    label.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`;
+  }
 }
 
 const smallestSeat = () => (matchMedia("(pointer: coarse)").matches ? FINGER : MOUSE);

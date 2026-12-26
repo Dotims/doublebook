@@ -56,6 +56,8 @@ const NUMBERED = 9;
 /** Half of the light around a seat, as a part of the distance between seats and at least in px. */
 const LIGHT = 0.54;
 const LEAST_LIGHT = 11;
+/** Between the name of a seat and the edge of the map. */
+const EDGE = 8;
 /** How far the floor of an open section is lit beside its seats, in radians. */
 const BESIDE = 0.026;
 
@@ -222,10 +224,19 @@ export class Scene {
     this.steer(zoom(this.camera, ratio, this.view, this.hall));
   }
 
-  /** The upper end of a seat and the light around it, when the camera has arrived. */
-  above(seat: number): Point {
-    const { x, y } = project(this.rows.spots[seat], this.target, this.goal);
-    return { x, y: y - Math.max(LEAST_LIGHT, this.target.scale * LIGHT) };
+  /** True while the seats are on their way to another place. */
+  get moving(): boolean {
+    return this.camera !== this.target || this.view !== this.goal;
+  }
+
+  /** The place for the name of a seat: above it and its light, but never over the edge. */
+  above(seat: number, width: number): Point {
+    const { x, y } = project(this.rows.spots[seat], this.camera, this.view);
+    const room = width / 2 + EDGE;
+    return {
+      x: Math.max(room, Math.min(this.view.width - this.view.right - room, x)),
+      y: y - Math.max(LEAST_LIGHT, this.camera.scale * LIGHT),
+    };
   }
 
   seatAt(point: Point): number | null {
@@ -309,7 +320,7 @@ export class Scene {
   private frame(now: number) {
     this.running = 0;
     const seconds = Math.min(0.05, Math.max(0, now - this.last) / 1000);
-    const moving = this.camera !== this.target || this.view !== this.goal;
+    const { moving } = this;
     if (moving) {
       this.camera = approach(this.camera, this.target, seconds);
       this.view = uncover(this.view, this.goal, seconds);
