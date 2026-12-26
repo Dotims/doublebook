@@ -55,7 +55,7 @@
   --free: light-dark(#1d3fe0, #6a86ff);
   --free-back: light-dark(#1630b4, #4462e6);
   --held: #f2c14e;
-  --sold: light-dark(#2a1121, #8a6473);
+  --sold: light-dark(#2a1121, #906a79);
   --sold-seat: light-dark(#cf7c66, #4a2a3c);
   --you: light-dark(#ffffff, #fff0e6);
   --you-ring: light-dark(#2a1121, #f3a48b);
@@ -923,6 +923,10 @@
       translate: none;
       animation: appear 420ms var(--out);
     }
+  }
+
+  .choice select {
+    font-size: 1.125rem;
   }
 }
 
