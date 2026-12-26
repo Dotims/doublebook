@@ -1,65 +1,35 @@
+import { Arrivals, type Plan } from "./arrivals.ts";
 import { FIGURES } from "./Cast.ts";
 import { Floor } from "./Floor.ts";
-import { type Box, Grid, random, type Spot } from "./formation.ts";
-import { newcomer, type Walker, walk } from "./walk.ts";
-
-export interface Guest extends Spot {
-  /** When this person comes in, in ms since the start of the race. */
-  at: number;
-  /** The part of the floor where this person stands. */
-  row: number;
-  won: boolean;
-}
-
-export interface Plan {
-  width: number;
-  height: number;
-  rows: Box[];
-  guests: Guest[];
-  /** Half of a person's shoulders. */
-  size: number;
-}
+import { Grid, type Spot } from "./formation.ts";
 
 /** The winner is as large in every race, in px. */
 const POOL = 44;
 const CHAIR = 21;
 const WINNER = 12.5;
-/** Without a race to follow, everybody comes in within so many seconds. */
-const ENTRANCE = 1.5;
 
 /** The same people on a scale of time: a dot plot in which every dot walks to its place. */
 export class Lineup extends Floor {
   private plan: Plan | null = null;
-  private walkers: Walker[] = [];
-  private inside: boolean[] = [];
+  private people: Arrivals | null = null;
   private now = Number.POSITIVE_INFINITY;
-  private shown = 0;
   private marked: number | null = null;
 
-  /** @param settled whether everybody is there already, because only the size has changed */
-  layout(plan: Plan, settled: boolean) {
-    this.plan = plan;
+  /** @param again whether these people are here already, and only the size has changed */
+  layout(plan: Plan, again: boolean) {
     this.fit(plan.width, plan.height);
-    const rand = random(61);
-    this.walkers = plan.guests.map(({ x, row }) => {
-      const door = { x, y: plan.rows[row].y - plan.size * 3 };
-      const who = newcomer(door, door, Math.floor(rand() * FIGURES));
-      return Object.assign(who, { gait: rand() * 6, face: Math.PI / 2, head: Math.PI / 2 });
-    });
-    const winner = plan.guests.findIndex(({ won }) => won);
-    if (winner >= 0) Object.assign(this.walkers[winner], { figure: 1, scale: WINNER / plan.size });
-    this.inside = plan.guests.map(() => false);
-    this.marked = null;
-    if (settled || this.calm) {
-      this.letIn(Number.POSITIVE_INFINITY);
-      plan.guests.forEach((guest, i) => {
-        const who = this.walkers[i];
-        Object.assign(who, { x: who.goal.x, y: who.goal.y, face: who.rest, head: who.rest });
-        who.seated = guest.won;
-      });
-    } else {
-      this.shown = 0;
+    const guests = plan.guests.map((guest) =>
+      guest.won ? { ...guest, x: guest.x - CHAIR * 0.1 } : guest,
+    );
+    const before = again ? this.people : null;
+    this.people = new Arrivals({ ...plan, guests }, FIGURES, before ?? undefined);
+    this.plan = plan;
+    const winner = guests.findIndex(({ won }) => won);
+    if (winner >= 0) {
+      Object.assign(this.people.walkers[winner], { figure: 1, scale: WINNER / plan.size });
     }
+    if (this.calm) this.people.settle(Number.POSITIVE_INFINITY);
+    this.marked = null;
     this.draw();
     this.wake();
   }
@@ -72,11 +42,12 @@ export class Lineup extends Floor {
 
   /** Who stands there, or null. */
   at(spot: Spot): number | null {
-    if (!this.plan) return null;
+    if (!this.plan || !this.people) return null;
+    const { walkers } = this.people;
     const reach = this.plan.size * 3;
-    const closest = new Grid(this.walkers, reach).closest(spot.x, spot.y);
+    const closest = new Grid(walkers, reach).closest(spot.x, spot.y);
     if (closest < 0) return null;
-    const { x, y } = this.walkers[closest];
+    const { x, y } = walkers[closest];
     return Math.hypot(x - spot.x, y - spot.y) < reach ? closest : null;
   }
 
@@ -90,42 +61,16 @@ export class Lineup extends Floor {
     this.draw();
   }
 
-  private letIn(until: number) {
-    const { guests, size } = this.plan as Plan;
-    guests.forEach(({ x, y, at, won }, i) => {
-      if (this.inside[i] || at > until) return;
-      this.inside[i] = true;
-      const who = this.walkers[i];
-      who.goal = { x: won ? x - CHAIR * 0.1 : x, y };
-      who.pace = Math.max(34, Math.hypot(who.goal.x - who.x, y - who.y) / size / 0.8);
-    });
-  }
-
   protected step(seconds: number): boolean {
-    if (!this.plan) return false;
-    const { guests, size } = this.plan;
-    const last = guests.reduce((latest, { at }) => Math.max(latest, at), 0);
-    this.shown += (seconds / ENTRANCE) * last;
-    this.letIn(Number.isFinite(this.now) ? this.now : this.shown);
-    const moving = walk(this.walkers, seconds, size);
-    this.walkers.forEach((who, i) => {
-      who.head = who.face;
-      if (
-        guests[i].won &&
-        this.inside[i] &&
-        Math.hypot(who.goal.x - who.x, who.goal.y - who.y) < size
-      ) {
-        who.seated = true;
-      }
-    });
-    return moving || this.inside.includes(false);
+    return this.people?.step(seconds, this.now) ?? false;
   }
 
   protected paint(context: CanvasRenderingContext2D) {
-    if (!this.plan) return;
+    if (!this.plan || !this.people) return;
     const { guests, rows, size } = this.plan;
+    const { walkers, inside } = this.people;
     rows.forEach((row, index) => {
-      const here = this.walkers.filter((_, i) => guests[i].row === index && this.inside[i]);
+      const here = walkers.filter((_, i) => guests[i].row === index && inside[i]);
       const winner = guests.find((guest) => guest.row === index && guest.won);
       const lamp = winner && { x: winner.x, y: winner.y, radius: POOL };
       const chair = { size: CHAIR, angle: 0 };
@@ -135,7 +80,9 @@ export class Lineup extends Floor {
       context.rect(row.x - size * 6, row.y, row.width + size * 12, row.height + size * 4);
       context.clip();
       const { marked } = this;
-      if (marked !== null && guests[marked]?.row === index) this.drawMark(context, marked);
+      if (marked !== null && guests[marked]?.row === index) {
+        this.drawMark(context, walkers[marked], size);
+      }
       if (lamp || !this.dark) this.drawShadows(context, here, size, lamp, chair);
       if (lamp) this.drawChair(context, lamp, chair.angle, chair.size);
       this.drawPeople(context, here, size);
@@ -143,9 +90,7 @@ export class Lineup extends Floor {
     });
   }
 
-  private drawMark(context: CanvasRenderingContext2D, guest: number) {
-    const { size } = this.plan as Plan;
-    const { x, y } = this.walkers[guest];
+  private drawMark(context: CanvasRenderingContext2D, { x, y }: Spot, size: number) {
     context.beginPath();
     context.arc(x, y, size * 2.1, 0, 2 * Math.PI);
     context.fillStyle = this.inks.pool;
