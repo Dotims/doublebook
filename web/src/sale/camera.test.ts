@@ -3,14 +3,16 @@ import {
   approach,
   type Camera,
   closeUp,
+  frontOf,
   overview,
   pan,
   project,
   still,
+  uncover,
   unproject,
   type View,
 } from "./camera";
-import { Hall, ROW_PITCH } from "./hall";
+import { FRONT_ROW, Hall, ROW_PITCH } from "./hall";
 
 const hall = new Hall(
   ["A", "B", "C", "D", "E"].map((name, i) => ({
@@ -100,9 +102,11 @@ describe("the camera", () => {
   it("fills a phone with seats from the button above to the panel below", () => {
     for (const wedge of hall.wedges) {
       const front = closeUp(wedge, hall.polar(wedge.firstSeat + 20), phone, FINGER);
-      const firstRow = project(hall.polar(wedge.firstSeat + 20), front, phone);
-      expect(firstRow.y).toBeGreaterThan(phone.height - phone.bottom - 90);
-      expect(firstRow.y).toBeLessThan(phone.height - phone.bottom - 60);
+      const { angle } = hall.polar(wedge.firstSeat + 20);
+      const edge = FRONT_ROW - frontOf(front.scale) / front.scale;
+      const stage = project({ angle, radius: edge }, front, phone);
+      expect(stage.y).toBeGreaterThan(phone.height - phone.bottom - 30);
+      expect(stage.y).toBeLessThan(phone.height - phone.bottom);
 
       const back = closeUp(wedge, hall.polar(wedge.firstSeat + 24 * 40 + 20), phone, FINGER);
       const lastRow = project(hall.polar(wedge.firstSeat + 24 * 40 + 20), back, phone);
@@ -143,10 +147,10 @@ describe("the camera", () => {
 
   it("arrives at its target instead of creeping towards it for ever", () => {
     const target = closeUp(hall.wedges[1], hall.polar(1001), desktop, 14);
-    let camera = overview(hall, desktop);
-    let frames = 0;
-    while (camera !== target && frames < 200) {
+    let [camera, view, frames] = [overview(hall, desktop), desktop, 0];
+    while ((camera !== target || view !== panel) && frames < 200) {
       camera = approach(camera, target, 1 / 60);
+      view = uncover(view, panel, 1 / 60);
       frames++;
     }
     expect(frames).toBeLessThan(90);

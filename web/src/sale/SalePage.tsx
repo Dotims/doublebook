@@ -22,14 +22,16 @@ import { seatName, seatNames } from "./names";
 import { Basket, Finder, Held, MOST_SEATS, Stage, type Step } from "./Panel";
 import { Payment } from "./Payment";
 import { type Card, isOpen, watch } from "./purchase";
+import { SeatIcon } from "./SeatIcon";
 import { SeatMap } from "./SeatMap";
 import { type Counts, follow, Seats } from "./seats";
 import { Tickets } from "./Tickets";
 
 const HOLD = "doublebook.hold";
-const PANEL_WIDTH = 380;
-/** The button that closes a section lies over the map of a phone. */
+/** The button that closes a section lies over the map. */
 const CLOSE_HEIGHT = 64;
+/** On a wide screen the name of the concert stands in the corner above the ring. */
+const NAME_HEIGHT = 92;
 
 const SILENCE = "The sale does not answer. Asking again.";
 const NONE: ReadonlySet<number> = new Set();
@@ -67,10 +69,10 @@ export function SalePage() {
     };
   }, []);
 
-  if (loaded === null) return <section className="wrap sale" aria-busy="true" />;
+  if (loaded === null) return <section className="sale" aria-busy="true" />;
   if (typeof loaded === "object") return <OpenSale {...loaded} />;
   return (
-    <section className="wrap sale">
+    <section className="wrap sale-off">
       <h1>{loaded === "closed" ? "The next sale opens soon" : "The hall did not load"}</h1>
       <p className="lead">
         {loaded === "closed"
@@ -110,7 +112,7 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
   const counts = useSyncExternalStore(seats.onStatus, seats.getCounts);
   const live = useSyncExternalStore(seats.onStatus, seats.isLive);
   const wide = useSyncExternalStore(onWide, isWide);
-  const [panelHeight, setPanelHeight] = useState(0);
+  const [panel, setPanel] = useState({ side: 0, height: 0 });
   /** A request for seats whose answer never came. */
   const undecided = useRef<{ seats: string; key: string } | null>(null);
 
@@ -119,13 +121,12 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
     () => new Set([...(held ?? []), ...bought.map((ticket) => ticket.seatNo)]),
     [held, bought],
   );
-  const covered = useMemo(
-    () =>
-      wide
-        ? { top: 0, right: PANEL_WIDTH + 20, bottom: 0 }
-        : { top: CLOSE_HEIGHT, right: 0, bottom: panelHeight },
-    [wide, panelHeight],
-  );
+  const covered = useMemo(() => {
+    if (!mapOpen) return { top: wide ? NAME_HEIGHT : 0, right: 0, bottom: 0 };
+    return wide
+      ? { top: CLOSE_HEIGHT, right: panel.side, bottom: 0 }
+      : { top: CLOSE_HEIGHT, right: 0, bottom: panel.height };
+  }, [wide, mapOpen, panel]);
 
   /** Shows the latest state of a purchase. When it is over, the hold is history. */
   const settle = useCallback((hold: Hold, latest: Purchase) => {
@@ -284,16 +285,15 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
   );
 
   return (
-    <section className="wrap sale">
-      <div className="sale-head">
-        <h1>{sale.name}</h1>
-        <Legend counts={counts} live={live} />
+    <section className="sale" data-open={mapOpen} data-step={step.name}>
+      <div className="wrap sale-head">
+        <div className="sale-name">
+          <h1>{sale.name}</h1>
+          <p>{live ? "This map is live." : "Connecting to the hall."}</p>
+        </div>
+        <Legend counts={counts} />
       </div>
-      <div
-        className="hall"
-        data-open={mapOpen}
-        style={{ "--panel": `${PANEL_WIDTH}px` } as React.CSSProperties}
-      >
+      <div className="hall" data-open={mapOpen} data-compact={wide !== mapOpen}>
         <SeatMap
           hall={hall}
           seats={seats}
@@ -305,7 +305,7 @@ function OpenSale({ sale, hall, sections, seats }: Loaded) {
           onOpen={setMapOpen}
           shown={shown}
         />
-        <Stage step={step.name + (chosen.size === 0)} onHeight={setPanelHeight}>
+        <Stage name={sale.name} step={step.name + (chosen.size === 0)} onSize={setPanel}>
           {step.name === "paying" && (
             <Payment
               purchase={step.purchase}
@@ -358,16 +358,25 @@ const onWide = (changed: () => void) => {
   return () => wideScreen.removeEventListener("change", changed);
 };
 
-function Legend({ counts, live }: { counts: Counts; live: boolean }) {
+function Legend({ counts }: { counts: Counts }) {
   return (
-    <div className="legend">
-      <ul>
-        <li data-state="free">{count(counts.free)} free</li>
-        <li data-state="held">{count(counts.held)} being decided</li>
-        <li data-state="sold">{count(counts.sold)} sold</li>
-        <li data-state="you">yours</li>
-      </ul>
-      <p className="muted">{live ? "This map is live." : "Connecting to the hall."}</p>
-    </div>
+    <ul className="legend">
+      <li>
+        <SeatIcon state="free" />
+        <strong>{count(counts.free)}</strong> free
+      </li>
+      <li>
+        <SeatIcon state="held" />
+        <strong>{count(counts.held)}</strong> on hold
+      </li>
+      <li>
+        <SeatIcon state="sold" />
+        <strong>{count(counts.sold)}</strong> sold
+      </li>
+      <li>
+        <SeatIcon state="you" />
+        yours
+      </li>
+    </ul>
   );
 }

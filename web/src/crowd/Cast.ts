@@ -1,6 +1,5 @@
-import type { Wardrobe } from "./clothes.ts";
+import { everybody, type Wardrobe } from "./clothes.ts";
 import { body, HEADS, type Ink, type Shape, SITTING, shadow } from "./figure.ts";
-import { random } from "./formation.ts";
 
 export const FIGURES = 40;
 /** Swings of the legs from -1 to 1. The one in the middle stands. */
@@ -15,6 +14,20 @@ const ACROSS = 0.44;
 
 /** Who wears the second shirt of the wardrobe, which is white under all lights. */
 export const inWhite = (figure: number) => figure % 8 === 1;
+
+/** Draws shapes where the origin is. An ink without a colour is left out. */
+export function fill(
+  context: CanvasRenderingContext2D,
+  shapes: Shape[],
+  inks: Partial<Record<Ink, string>>,
+) {
+  for (const { ink, path } of shapes) {
+    const colour = inks[ink];
+    if (!colour) continue;
+    context.fillStyle = colour;
+    context.fill(new Path2D(path));
+  }
+}
 
 /** Everybody who can be on the floor, drawn once and then only copied. */
 export class Cast {
@@ -38,34 +51,16 @@ export class Cast {
   private dress(size: number, wardrobe: Wardrobe) {
     const context = this.sheet.getContext("2d");
     if (!context) return;
-    const rand = random(41);
-    const pick = <T>(from: T[]) => from[Math.floor(rand() * from.length)];
     const middle = (index: number) => (index + 0.5) * this.cell;
-    for (let figure = 0; figure < FIGURES; figure++) {
-      const [hat, band] = pick(wardrobe.hats);
-      const inks: Partial<Record<Ink, string>> = {
-        shirt: wardrobe.shirts[figure % wardrobe.shirts.length],
-        hair: pick(wardrobe.hair),
-        skin: pick(wardrobe.skin),
-        legs: wardrobe.legs,
-        phone: wardrobe.phone,
-        hat,
-        band,
-      };
+    everybody(wardrobe, FIGURES).forEach(({ inks, head }, figure) => {
       const draw = (column: number, shapes: Shape[]) => {
         context.setTransform(size, 0, 0, size, middle(column), middle(figure));
-        for (const { ink, path } of shapes) {
-          context.fillStyle = inks[ink] ?? "transparent";
-          context.fill(new Path2D(path));
-        }
+        fill(context, shapes, inks);
       };
       for (let i = 0; i < SWINGS; i++) draw(i, body(i / STANDING - 1));
-      // Hats are rarer than hair.
-      const bare = HEADS.length - 2;
-      const covered = rand() < 0.16;
-      draw(HEAD, HEADS[covered ? bare + Math.floor(rand() * 2) : Math.floor(rand() * bare)]);
+      draw(HEAD, HEADS[head]);
       draw(SEATED, SITTING);
-    }
+    });
   }
 
   private castShadows(shade: string) {

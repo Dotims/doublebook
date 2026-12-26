@@ -20,16 +20,19 @@ export function Payment(props: {
         <Outcome purchase={purchase} seats={props.seats} />
       </div>
       {purchase && purchase.tickets.length > 0 && (
-        <ul>
-          {purchase.tickets.map((ticket) => {
-            const { section, row, col } = hall.place(ticket.seatNo);
-            return (
-              <li key={ticket.ticketId} className="stub">
-                <span className="big">{section.name}</span> row {row} seat {col}
-              </li>
-            );
-          })}
-        </ul>
+        <div className="roll">
+          <ul>
+            {purchase.tickets.map((ticket) => {
+              const { section, row, col } = hall.place(ticket.seatNo);
+              return (
+                <li key={ticket.ticketId} className="stub">
+                  <b className="big">{section.name}</b> row <b className="big">{row}</b> seat{" "}
+                  <b className="big">{col}</b>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
       <Money purchase={purchase} waiting={!over} />
       {over && (
@@ -46,35 +49,37 @@ function Outcome({ purchase, seats }: { purchase: Purchase | null; seats: number
     case "PAID":
       return (
         <p>
-          <strong>Paid {money(purchase.amountCents)}.</strong>{" "}
+          <strong className="outcome big">Paid {money(purchase.amountCents)}.</strong>{" "}
           {seats === 1 ? "This seat is yours." : "These seats are yours."}
         </p>
       );
     case "FAILED":
       return (
         <p>
-          <strong>The payment did not go through.</strong> Nothing was charged, and the{" "}
-          {seats === 1 ? "seat is" : "seats are"} on sale again.
+          <strong className="outcome big">The payment did not go through.</strong> Nothing was
+          charged, and the {seats === 1 ? "seat is" : "seats are"} on sale again.
         </p>
       );
     case "REFUND_PENDING":
       return (
         <p>
-          <strong>Your money is going back.</strong> {whyRefunded(purchase)}
+          <strong className="outcome big">Your money is going back.</strong> {whyRefunded(purchase)}
         </p>
       );
     case "REFUNDED":
       return (
         <p>
-          <strong>Your money went back.</strong> {whyRefunded(purchase)}
+          <strong className="outcome big">Your money went back.</strong> {whyRefunded(purchase)}
         </p>
       );
     default:
       return (
         <p>
-          <strong>{purchase ? `Paying ${money(purchase.amountCents)}` : "Paying"}.</strong> Your{" "}
-          {plural(seats, "seat")} {seats === 1 ? "stays" : "stay"} yours while the money is on its
-          way.
+          <strong className="outcome big">
+            {purchase ? `Paying ${money(purchase.amountCents)}` : "Paying"}.
+          </strong>{" "}
+          Your {plural(seats, "seat")} {seats === 1 ? "stays" : "stay"} yours while the money is on
+          its way.
         </p>
       );
   }
@@ -96,13 +101,15 @@ function Money({ purchase, waiting }: { purchase: Purchase | null; waiting: bool
     <ol className="money" aria-label="What happened to the money">
       {steps.map((step) => (
         <li key={step.what + step.at} className="money-step">
-          <span>{after(Date.parse(step.at) - start)}</span>
+          <span className="money-at">{after(Date.parse(step.at) - start)}</span>
           {told(step, purchase?.amountCents ?? 0, asked)}
         </li>
       ))}
       {waiting && (
         <li className="money-step" data-waiting="true">
-          <span aria-hidden="true">{seconds(now - opened)}</span>
+          <span className="money-at" aria-hidden="true">
+            {seconds(now - opened)}
+          </span>
           Waiting for the provider
         </li>
       )}

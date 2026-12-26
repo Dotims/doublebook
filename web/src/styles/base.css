@@ -60,9 +60,19 @@
   initial-value: #1630b4;
 }
 
-/* The page is a theatre floor seen from the lighting rig. Light: the house lights are up. */
 :root {
   color-scheme: light dark;
+}
+
+/* The house may be dark, but what is on the stage is in the light. */
+.lit {
+  color-scheme: light;
+  color: var(--ink);
+}
+
+/* The page is a theatre floor seen from the lighting rig. Light: the house lights are up. */
+:root,
+.lit {
   --ground: light-dark(#f3a48b, #1b0e18);
   --ink: light-dark(#2a1121, #fff0e6);
   --muted: light-dark(#63283a, #c99a90);
@@ -96,7 +106,7 @@
 
 html {
   -webkit-text-size-adjust: 100%;
-  scrollbar-gutter: stable;
+  overflow-y: scroll;
 }
 
 body {

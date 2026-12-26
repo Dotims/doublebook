@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { money } from "../lib/format";
 import { onThemeChange } from "../lib/theme";
-import { type Point, project, type View } from "./camera";
+import { frontOf, type Point, project, type View } from "./camera";
 import { FRONT_ROW, type Hall, type Wedge } from "./hall";
 import { seatName } from "./names";
 import { Scene } from "./Scene";
@@ -11,8 +11,9 @@ import type { Seats } from "./seats";
 const FINGER = 28;
 const MOUSE = 9;
 
-/** Half of the longest section name with its price, and a little air. */
-const HALF_LABEL = 48;
+/** Half of the longest price, half of the letter above it, and a little air. */
+const HALF_LABEL = 36;
+const HALF_LABEL_HEIGHT = 26;
 
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
@@ -28,7 +29,7 @@ interface Props {
   /** Seats this visitor holds or has bought. */
   own: ReadonlySet<number>;
   onToggle: (seat: number) => void;
-  /** What covers the map while a section is open. */
+  /** What covers the map now. */
   covered: Pick<View, "top" | "right" | "bottom">;
   open: boolean;
   onOpen: (open: boolean) => void;
@@ -39,6 +40,7 @@ interface Props {
 export function SeatMap(props: Props) {
   const { hall, seats, chosen, own, onToggle, covered, open, onOpen, shown } = props;
   const frame = useRef<HTMLDivElement>(null);
+  const floorLayer = useRef<HTMLCanvasElement>(null);
   const seatLayer = useRef<HTMLCanvasElement>(null);
   const liveLayer = useRef<HTMLCanvasElement>(null);
   const labels = useRef(new Map<string, HTMLButtonElement>());
@@ -47,10 +49,12 @@ export function SeatMap(props: Props) {
   const [cursor, setCursor] = useState<{ seat: number; by: "mouse" | "keys" } | null>(null);
 
   useEffect(() => {
-    const [box, below, above] = [frame.current, seatLayer.current, liveLayer.current];
-    if (!box || !below || !above) return;
-    const created = new Scene(hall, seats, below, above, (camera, view, opened) => {
-      const radius = FRONT_ROW - 34 / camera.scale;
+    const [box, floor] = [frame.current, floorLayer.current];
+    const [seatCanvas, live] = [seatLayer.current, liveLayer.current];
+    if (!box || !floor || !seatCanvas || !live) return;
+    const layers = { floor, seats: seatCanvas, live };
+    const created = new Scene(hall, seats, layers, (camera, view, opened) => {
+      const radius = FRONT_ROW - frontOf(camera.scale) / 2 / camera.scale;
       const room = (view.width - view.right) / 2 - HALF_LABEL;
       for (const wedge of hall.wedges) {
         const label = labels.current.get(wedge.name);
@@ -61,8 +65,11 @@ export function SeatMap(props: Props) {
           angle = Math.min(camera.angle + turn, Math.max(camera.angle - turn, angle));
         }
         const at = project({ angle, radius }, camera, view);
-        const cut = at.x < HALF_LABEL || at.x > view.width - view.right - HALF_LABEL;
-        label.style.visibility = opened && opened !== wedge && cut ? "hidden" : "visible";
+        const cut =
+          at.x < HALF_LABEL ||
+          at.x > view.width - view.right - HALF_LABEL ||
+          at.y > view.height - view.bottom - HALF_LABEL_HEIGHT;
+        label.style.visibility = opened && cut ? "hidden" : "visible";
         label.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`;
       }
     });
@@ -81,16 +88,14 @@ export function SeatMap(props: Props) {
     };
   }, [hall, seats]);
 
-  useEffect(() => {
-    scene.current?.cover(open ? covered : { top: 0, right: 0, bottom: 0 });
-  }, [open, covered]);
+  useEffect(() => scene.current?.cover(covered), [covered]);
 
   useEffect(() => scene.current?.mark(chosen, own), [chosen, own]);
 
   useEffect(() => {
     scene.current?.point(cursor?.seat ?? null);
     if (!cursor || !tip.current || !scene.current) return;
-    const at = scene.current.where(cursor.seat);
+    const at = scene.current.above(cursor.seat);
     tip.current.style.transform = `translate(${at.x}px, ${at.y}px)`;
   }, [cursor]);
 
@@ -125,6 +130,7 @@ export function SeatMap(props: Props) {
     onHover: (at) => {
       const seat = at && scene.current?.seatAt(at);
       setCursor(seat ? { seat, by: "mouse" } : null);
+      scene.current?.hover((!open && at && scene.current.wedgeAt(at)) || null);
     },
     onDrag: (dx, dy) => {
       if (!open) return;
@@ -179,6 +185,7 @@ export function SeatMap(props: Props) {
         onKeyDown={keys}
         onBlur={() => setCursor(null)}
       >
+        <canvas ref={floorLayer} />
         <canvas ref={seatLayer} />
         <canvas ref={liveLayer} />
       </div>
@@ -192,9 +199,12 @@ export function SeatMap(props: Props) {
             else labels.current.delete(wedge.name);
           }}
           onClick={() => zoomIn(wedge, null, smallestSeat())}
+          onPointerEnter={() => !open && scene.current?.hover(wedge)}
+          onPointerLeave={() => scene.current?.hover(null)}
           aria-label={`Open section ${wedge.name}, ${money(wedge.priceCents)} a seat`}
         >
-          <span>{wedge.name}</span> {money(wedge.priceCents)}
+          <span className="big">{wedge.name}</span>
+          {money(wedge.priceCents)}
         </button>
       ))}
       {open && (

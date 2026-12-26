@@ -1,9 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Hold, Purchase } from "../lib/api";
 import { money, plural } from "../lib/format";
 import type { Hall, Section } from "./hall";
 import { seatName, seatNames } from "./names";
 import { CARDS, type Card } from "./purchase";
+import { SeatIcon } from "./SeatIcon";
 
 export const MOST_SEATS = 4;
 
@@ -14,20 +15,29 @@ export type Step =
   | { name: "held"; hold: Hold; deadline: number }
   | { name: "paying"; hold: Hold; purchase: Purchase | null };
 
-/** The stage of the hall, where the purchase takes place. */
+/** The stage of the hall, where the purchase takes place. It moves aside for an open section. */
 export function Stage(props: {
+  name: string;
   step: string;
-  onHeight: (height: number) => void;
+  /** How much of the map it covers at the side of a wide screen, and at the bottom of a phone. */
+  onSize: (size: { side: number; height: number }) => void;
   children: ReactNode;
 }) {
-  const { step, onHeight, children } = props;
+  const { name, step, onSize, children } = props;
   const panel = useRef<HTMLElement>(null);
+  const aside = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!panel.current) return;
-    const measure = new ResizeObserver(([entry]) => onHeight(entry.borderBoxSize[0].blockSize));
+    if (!panel.current || !aside.current) return;
+    const measure = new ResizeObserver(() =>
+      onSize({
+        side: aside.current?.offsetWidth ?? 0,
+        height: panel.current?.offsetHeight ?? 0,
+      }),
+    );
     measure.observe(panel.current);
+    measure.observe(aside.current);
     return () => measure.disconnect();
-  }, [onHeight]);
+  }, [onSize]);
   // The button that was pressed is gone with its step. The focus stays in the panel.
   const shown = useRef(step);
   useEffect(() => {
@@ -36,10 +46,15 @@ export function Stage(props: {
     if (document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
   }, [step]);
   return (
-    <section className="stage" ref={panel} tabIndex={-1} aria-label="Your seats">
-      <p className="stage-name">Stage</p>
-      {children}
-    </section>
+    <>
+      <div className="aside lit" ref={aside} aria-hidden="true">
+        <p className="aside-name big">{name}</p>
+      </div>
+      <section className="stage lit" ref={panel} tabIndex={-1} aria-label="Your seats">
+        <p className="stage-name">Stage</p>
+        {children}
+      </section>
+    </>
   );
 }
 
@@ -51,6 +66,7 @@ export function Finder(props: {
 }) {
   const [size, setSize] = useState(2);
   const [section, setSection] = useState("");
+  const group = useId();
   return (
     <form
       className="finder"
@@ -61,30 +77,35 @@ export function Finder(props: {
     >
       <p>
         {props.open
-          ? `Choose up to ${MOST_SEATS} free seats on the map.`
-          : "Open a section and choose seats yourself, or say what you need:"}
+          ? `Choose up to ${MOST_SEATS} free seats on the map, or find:`
+          : "Open a section, or find:"}
       </p>
-      <div className="finder-row">
-        <label>
-          Seats together
-          <select value={size} onChange={(event) => setSize(Number(event.target.value))}>
-            {Array.from({ length: MOST_SEATS }, (_, i) => i + 1).map((n) => (
-              <option key={n}>{n}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Section
-          <select value={section} onChange={(event) => setSection(event.target.value)}>
-            <option value="">Best free</option>
-            {props.sections.map((s) => (
-              <option key={s.name} value={s.name}>
-                {s.name}, {money(s.priceCents)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <fieldset>
+        <legend>Seats together</legend>
+        {Array.from({ length: MOST_SEATS }, (_, i) => i + 1).map((n) => (
+          <label key={n} className="chair" data-taken={n <= size}>
+            <input
+              type="radio"
+              name={group}
+              checked={n === size}
+              onChange={() => setSize(n)}
+              aria-label={`${n}`}
+            />
+            <SeatIcon state="free" guest={n} />
+          </label>
+        ))}
+      </fieldset>
+      <label className="choice">
+        Section
+        <select value={section} onChange={(event) => setSection(event.target.value)}>
+          <option value="">Best free</option>
+          {props.sections.map((s) => (
+            <option key={s.name} value={s.name}>
+              {s.name}, {money(s.priceCents)}
+            </option>
+          ))}
+        </select>
+      </label>
       <button type="submit" className="button">
         Find {plural(size, "seat")}
       </button>
@@ -107,7 +128,13 @@ export function Basket(props: {
   const total = [...chosen].reduce((sum, n) => sum + hall.place(n).section.priceCents, 0);
   return (
     <div className="basket">
-      {chosen.size === 0 && <p>Choose up to {MOST_SEATS} free seats on the map.</p>}
+      {chosen.size === 0 ? (
+        <p className="hint">Choose up to {MOST_SEATS} free seats on the map.</p>
+      ) : (
+        <p className="sum big" key={total}>
+          {money(total)}
+        </p>
+      )}
       <ul>
         {[...chosen]
           .sort((a, b) => a - b)
@@ -140,10 +167,8 @@ export function Basket(props: {
           : `Hold ${chosen.size === 0 ? "seats" : plural(chosen.size, "seat")}`}
       </button>
       {!props.notice && (
-        <p className="muted">
-          {chosen.size === 0
-            ? `Then you have ${minutes} to decide.`
-            : `${money(total)} in total, kept for you for ${minutes}.`}
+        <p className="kept">
+          {chosen.size === 0 ? `Then you have ${minutes} to decide.` : `Kept for ${minutes}.`}
         </p>
       )}
     </div>
@@ -168,8 +193,8 @@ export function Held(props: {
   return (
     <div className="held">
       <Countdown deadline={deadline} onEnd={props.onExpired} />
-      <p>{seatNames(props.hall, hold.seats)}</p>
-      <label>
+      <p className="held-seats">{seatNames(props.hall, hold.seats)}</p>
+      <label className="choice">
         The payment provider
         <select value={card} onChange={(event) => setCard(event.target.value as Card)}>
           {Object.entries(CARDS).map(([name, behaviour]) => (
@@ -187,7 +212,9 @@ export function Held(props: {
           Let {hold.seats.length === 1 ? "it" : "them"} go
         </button>
       </div>
-      <p className="muted">Nobody is charged. This provider is made up, and it can misbehave.</p>
+      <p className="held-note">
+        Nobody is charged. This provider is made up, and it can misbehave.
+      </p>
     </div>
   );
 }
@@ -213,7 +240,10 @@ function Countdown({ deadline, onEnd }: { deadline: number; onEnd: () => void })
         to pay
       </p>
       <div className="countdown-bar" aria-hidden="true">
-        <div style={{ transform: `scaleX(${Math.max(0, Math.min(1, left / total))})` }} />
+        <div
+          className="countdown-left"
+          style={{ transform: `scaleX(${Math.max(0, Math.min(1, left / total))})` }}
+        />
       </div>
     </div>
   );

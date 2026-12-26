@@ -1,3 +1,6 @@
+import { HEADS, type Ink } from "./figure.ts";
+import { random } from "./formation.ts";
+
 /** What people wear. */
 export interface Wardrobe {
   shirts: string[];
@@ -34,3 +37,55 @@ export const DARK: Wardrobe = {
   ],
   legs: "#4a2338",
 };
+
+/** Those who sit in the hall. White is left to the visitor. */
+export const AUDIENCE: Wardrobe = {
+  ...LIGHT,
+  shirts: ["#2a1121", "#7b2239", "#14505a", "#4b2018", "#2a1121", "#63283a", "#3a2140", "#7b2239"],
+  hats: [
+    ["#4b2018", "#2a1121"],
+    ["#14505a", "#0c3a42"],
+  ],
+};
+
+/** The same people while the light is on the stage. */
+export const DIM_AUDIENCE: Wardrobe = {
+  shirts: ["#8a6473", "#a3596a", "#4f7f88", "#94707e", "#8a6473", "#9a7360", "#7a6a92", "#a3596a"],
+  hair: ["#4a2a3c", "#5f3f45", "#75524c", "#a68a7c", "#4a2a3c"],
+  skin: ["#b8948a", "#96705f", "#6e4c48", "#a88274"],
+  hats: [
+    ["#94707e", "#5f3f45"],
+    ["#4f7f88", "#335a62"],
+  ],
+  legs: "#4a2a3c",
+  phone: "#c99a90",
+};
+
+export interface Person {
+  inks: Partial<Record<Ink, string>>;
+  /** Hair or a hat, one of HEADS. */
+  head: number;
+}
+
+/** The same people every time. */
+export function everybody(wardrobe: Wardrobe, count: number): Person[] {
+  const rand = random(41);
+  const pick = <T>(from: T[]) => from[Math.floor(rand() * from.length)];
+  return Array.from({ length: count }, (_, i) => {
+    const [hat, band] = pick(wardrobe.hats);
+    const inks = {
+      shirt: wardrobe.shirts[i % wardrobe.shirts.length],
+      hair: pick(wardrobe.hair),
+      skin: pick(wardrobe.skin),
+      legs: wardrobe.legs,
+      phone: wardrobe.phone,
+      hat,
+      band,
+    };
+    // Hats are rarer than hair.
+    const bare = HEADS.length - 2;
+    const covered = rand() < 0.16;
+    const head = covered ? bare + Math.floor(rand() * 2) : Math.floor(rand() * bare);
+    return { inks, head };
+  });
+}

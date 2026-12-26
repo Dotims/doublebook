@@ -22,10 +22,13 @@ export interface Point {
 const LARGEST = 48;
 const SMALLEST = 8;
 
-/** Px left free around the seats: for the name of the section, the row numbers, and some air. */
-const FRONT = 62;
-const SIDE = 30;
-const BACK = 10;
+/** Px left free around the seats: for the edge of the stage, the row numbers, and some air. */
+const FRONT = 98;
+const SIDE = 34;
+const BACK = 14;
+
+/** Px between the stage and the first row, where the names of the sections are. */
+export const frontOf = (scale: number) => Math.min(84, Math.max(50, scale * 11));
 
 const middle = (view: View): Point => ({
   x: (view.width - view.right) / 2,
@@ -51,9 +54,12 @@ export function unproject(point: Point, camera: Camera, view: View): Polar {
   return { angle: angle < -Math.PI / 2 ? angle + 2 * Math.PI : angle, radius: Math.hypot(x, y) };
 }
 
-/** The whole ring, standing on the bottom edge. */
+/** The whole ring, standing on the bottom edge and as wide as the text of the page. */
 export function overview(hall: Hall, view: View): Camera {
-  const scale = Math.min(view.width / (2 * hall.radius + 1), view.height / (hall.radius + 1));
+  const gutter = Math.min(56, Math.max(16, view.width * 0.034));
+  const width = Math.min(1600, view.width - 2 * gutter);
+  const height = view.height - view.top;
+  const scale = Math.min(width / (2 * hall.radius), height / (hall.radius + 0.5));
   return { angle: Math.PI / 2, radius: (view.height - middle(view).y) / scale, scale };
 }
 
@@ -117,9 +123,23 @@ function keepInside(camera: Camera, view: View, left: number, right: number, bac
 const between = (value: number, low: number, high: number) =>
   low > high ? (low + high) / 2 : Math.min(high, Math.max(low, value));
 
+/** How much of the way is left behind in one frame. */
+const partOf = (seconds: number) => 1 - Math.exp(-seconds * 9);
+
+/** What covers the map moves as fast as the camera, or the hall would jump aside. */
+export function uncover(view: View, goal: View, seconds: number): View {
+  const part = partOf(seconds);
+  const [top, right, bottom] = (["top", "right", "bottom"] as const).map(
+    (side) => view[side] + (goal[side] - view[side]) * part,
+  );
+  const left =
+    Math.abs(goal.top - top) + Math.abs(goal.right - right) + Math.abs(goal.bottom - bottom);
+  return left < 0.5 ? goal : { ...goal, top, right, bottom };
+}
+
 /** One frame closer to the target. Returns the target itself when nobody could see a difference. */
 export function approach(camera: Camera, target: Camera, seconds: number): Camera {
-  const part = 1 - Math.exp(-seconds * 9);
+  const part = partOf(seconds);
   const next = {
     angle: camera.angle + (target.angle - camera.angle) * part,
     radius: camera.radius + (target.radius - camera.radius) * part,
