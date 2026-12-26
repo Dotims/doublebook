@@ -61,12 +61,7 @@ export class Stalls {
     this.audience = everybody(dark ? DIM_AUDIENCE : AUDIENCE, AUDIENCE_SIZE);
   }
 
-  /**
-   * Copies a seat to the origin, with the stage below it.
-   *
-   * @param size px of the page between two seats
-   * @param density px of the screen for one of the page
-   */
+  /** Copies a seat to the origin, with the stage below it. `size` is the px between two seats. */
   draw(
     context: CanvasRenderingContext2D,
     picture: Picture,

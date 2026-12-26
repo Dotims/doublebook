@@ -50,11 +50,7 @@ export function turned(from: number, to: number): number {
 /** Math.hypot is many times slower, and this runs for everybody in every frame. */
 const length = (x: number, y: number) => Math.sqrt(x * x + y * y);
 
-/**
- * Everybody goes a bit closer to the goal. True while somebody is on the way.
- *
- * @param crowded false if the ways do not cross, so nobody has to be pushed aside
- */
+/** True while somebody is on the way. If the ways do not cross, nobody has to be pushed aside. */
 export function walk(walkers: Walker[], seconds: number, size: number, crowded = true): boolean {
   const steer = 1 - Math.exp(-seconds * 7);
   const turn = 1 - Math.exp(-seconds * 9);

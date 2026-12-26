@@ -1,7 +1,4 @@
-/**
- * The letters that a crowd can stand in: capitals of Special Gothic Expanded One (OFL 1.1), 1000
- * units to the em, as the width of each and its outline from the top of the capitals down.
- */
+/** Capitals of Special Gothic Expanded One (OFL 1.1), 1000 units to the em: width and outline. */
 export const LETTERS: Record<string, readonly [width: number, outline: string]> = {
   0: [
     912,

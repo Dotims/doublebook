@@ -4,10 +4,7 @@ import type { Spot } from "./formation.ts";
 const COLUMN = 2.1;
 const RANK = 2.35;
 
-/**
- * Those who came at about the same time stand one behind another, the first one at the bottom. So
- * nobody has to pass somebody who stands already.
- */
+/** Who came at the same time stands one behind another, so nobody has to pass a standing person. */
 export function columns(places: number[], width: number, size: number): Spot[] {
   const most = Math.max(1, Math.floor(width / (COLUMN * size)));
   const ranks = new Map<number, number>();

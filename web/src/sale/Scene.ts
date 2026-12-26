@@ -64,10 +64,7 @@ const BESIDE = 0.026;
 /** A little too far, and back. */
 const swing = (t: number) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
 
-/**
- * Draws the hall on 3 canvases: the floor, the seats, which are redrawn when the camera moves, and
- * above them whatever lives. It works only while something moves.
- */
+/** Three canvases: the floor, the seats, and above them what lives. Sleeps when nothing moves. */
 export class Scene {
   /** What is drawn now, and what it will be when everything has moved. */
   private view: View = { width: 0, height: 0, top: 0, right: 0, bottom: 0 };

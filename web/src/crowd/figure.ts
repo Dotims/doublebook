@@ -1,7 +1,4 @@
-/**
- * People and the chair as seen from the lighting rig, as SVG path data. Everybody looks to the
- * right, and 1 is half of the shoulders.
- */
+/** SVG paths of people and the chair from above, facing right. 1 is half of the shoulders. */
 export type Ink = "legs" | "shirt" | "skin" | "hair" | "hat" | "band" | "phone" | "back" | "seat";
 
 export interface Shape {

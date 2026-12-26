@@ -40,10 +40,7 @@ function turnTo(context: CanvasRenderingContext2D, at: { x: number; y: number; t
 
 const middleOf = (wedge: Wedge) => (wedge.left + wedge.right) / 2;
 
-/**
- * Draws all seats of the hall: one by one while the camera rests, and while it moves as pictures
- * of whole sections, because 5,000 seats are too many for a sixtieth of a second.
- */
+/** Draws seats one by one at rest. In a movement 5,000 are too many, so sections are pictures. */
 export class Rows {
   /** Where every seat is, by its number. */
   readonly spots: Polar[];
