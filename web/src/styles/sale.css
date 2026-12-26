@@ -800,7 +800,7 @@
   }
 
   .hall {
-    height: min(100svh - var(--top), 0.503 * min(var(--page), 100cqw - 2 * var(--gutter)) + 11rem);
+    height: min(100svh - var(--top), 100cqw);
     min-height: 32rem;
     overflow: clip;
   }
