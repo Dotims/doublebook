@@ -81,15 +81,14 @@ make judge    # the same race against a broken core, which the auditor has to ca
 Part of what `make attack` prints:
 
 ```
-race-one-seat          held     1 holds granted of 200, 1 purchases of 3, losers: {409 SEATS_TAKEN=199}
+race-one-seat          held     1 holds granted of 200, 1 purchases of 3, ...
+multi-seat-overlap     held     2 holds granted of 100, 8 seats given out, 8 of them different
 ...
-replay                 held     50 copies: 1 distinct holds, 1 distinct purchases, tickets: 1, reused key: 422
+connection-abort       held     10 buyers hung up twice and asked again, tickets each: 1
 ...
-duplicate-webhook      held     10 purchases with the card "repeats": {PAID=10}, tickets each: 1
+release-while-paying   held     10 buyers: 3 paid, 7 gave the seat back, 0 did both
 ...
-underpay               held     10 purchases with the card "underpays": {REFUNDED=10}, tickets each: 0
-...
-auditor: 0 new violations after 2633 attempts (requests read: 3190, seat events checked: 699, last check 0.1 s ago)
+auditor: 0 new violations after 2633 attempts (requests read: 3190, ...)
 ```
 
 <p>
