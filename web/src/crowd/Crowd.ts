@@ -4,7 +4,7 @@ import { type Box, type Formation, formation, lettering, random, type Spot } fro
 import { assign, crescent, newcomer, queue, turned, type Walker, walk } from "./walk.ts";
 
 /** What one person does in a race, in ms since its start. */
-export interface Errand {
+interface Errand {
   start: number;
   /** The sale has read the request. */
   core: number;

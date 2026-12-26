@@ -1,7 +1,7 @@
 import { type Box, random, type Spot } from "./formation.ts";
 import { newcomer, type Walker, walk } from "./walk.ts";
 
-export interface Guest extends Spot {
+interface Guest extends Spot {
   /** When this person comes in, in ms since the start of the race. */
   at: number;
   /** The part of the floor where this person stands. */

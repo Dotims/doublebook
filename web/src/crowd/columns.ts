@@ -1,8 +1,8 @@
 import type { Spot } from "./formation.ts";
 
 /** Distance between two people who stand in columns, in halves of the shoulders. */
-export const COLUMN = 2.1;
-export const RANK = 2.35;
+const COLUMN = 2.1;
+const RANK = 2.35;
 
 /**
  * Those who came at about the same time stand one behind another, the first one at the bottom. So

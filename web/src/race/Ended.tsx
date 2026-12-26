@@ -150,7 +150,7 @@ export function Ended({ lanes, before, now, payments }: Props) {
       data-gone={gone !== null && now >= gone}
       style={{ "--gone": goneAt } as React.CSSProperties}
     >
-      <ul className="groups" ref={list}>
+      <ul ref={list}>
         {groups.rows.map(({ outcome, room }) => (
           <li className="group" key={outcome} data-outcome={outcome}>
             <span className="big">{count(answered[outcome])}</span>

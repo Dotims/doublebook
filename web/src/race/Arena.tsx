@@ -69,7 +69,7 @@ export function Arena({ crowd, label }: Props) {
   return (
     <div className="arena" role="img" aria-label={label} ref={area}>
       <canvas ref={canvas} />
-      <div className="arena-letters" ref={letters} />
+      <div ref={letters} />
       <div className="arena-light" ref={light} />
     </div>
   );

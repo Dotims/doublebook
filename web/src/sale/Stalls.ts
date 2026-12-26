@@ -3,7 +3,7 @@ import { AUDIENCE, DIM_AUDIENCE, everybody, type Person } from "../crowd/clothes
 import { CHAIR, HEADS, type Ink, type Shape, SITTING } from "../crowd/figure";
 import type { SeatState } from "./seats";
 
-export type Picture = SeatState | "chosen" | "you";
+type Picture = SeatState | "chosen" | "you";
 
 type Colour = "free" | "free-back" | "held" | "sold" | "sold-seat" | "behind" | "ink";
 

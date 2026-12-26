@@ -12,7 +12,7 @@ export const Yourself = memo(function Yourself() {
   return (
     <section className="wrap yourself">
       <h2>Bring your own attack</h2>
-      <div className="rules">
+      <div>
         <p className="lead">
           The API is open and needs no account. <a href="/api/v1/openapi.yaml">openapi.yaml</a>{" "}
           describes every request, and this script needs nothing but Python.
